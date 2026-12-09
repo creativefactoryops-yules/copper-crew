@@ -104,7 +104,7 @@ yourself. The db is per-phone (no server), so counts are the phone's truth.
 ## Honest limits
 
 - The phone half is **verified against PTB-faithful stubs, offline**:
-  `selftest` (58 checks — codes, db, referrals, cards, captions, token
+  `selftest` (57 checks — codes, db, referrals, cards, captions, token
   reads from real `.env`/`token.txt` fixtures on disk, a full drive
   of the /start deep-link handler, including the pre-initialize failure
   mode where a real bot's username/token raise before `run_polling`,
