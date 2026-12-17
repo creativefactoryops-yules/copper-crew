@@ -22,8 +22,8 @@ the shared db).
 
 The files live in this repo — they are **not on the phone** until you clone
 it (running `bash copper-mkt-setup.sh` straight in `~` answers
-`No such file or directory`). One paste (the repo is private — git will ask
-for your GitHub username + a personal access token with repo access):
+`No such file or directory`). One paste (the repo is public — plain
+`https://`, no credentials asked):
 
 ```bash
 [ -d ~/copper-crew ] && git -C ~/copper-crew pull -q \
