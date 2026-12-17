@@ -119,7 +119,7 @@ yourself. The db is per-phone (no server), so counts are the phone's truth.
 ## Honest limits
 
 - The phone half is **verified against PTB-faithful stubs, offline**:
-  `selftest` (76 checks — codes, db, referrals, cards, captions, the
+  `selftest` (75 checks — codes, db, referrals, cards, captions, the
   portfolio list (47 rows, https urls, unique), the site-of-the-day pick
   (rotates by day and differs per bot), `/sites` message chunks (every site
   listed, each message <= Telegram's 4096 cap), token reads from real
