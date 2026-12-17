@@ -7,6 +7,10 @@
 #   /team    how many people you recruited, and who they are
 #   /ranks   the crew leaderboard
 #   /share   a ready-made caption + link to paste anywhere
+#   /sites   every site in yules's portfolio, one link each (47 builds)
+#
+# The channel poster (`post`) walks the PORTFOLIO list one site at a time —
+# one ad per tick, wrapping into a fresh tour after the last build.
 # plus a /start deep-link catcher (?start=<code>) that credits whoever
 # brought the new person in — no matter which team bot they landed on.
 #
@@ -23,7 +27,9 @@
 #   python3 copper_mkt.py card              print the team card
 #   python3 copper_mkt.py polish            market every bot in the Telegram
 #                                          directory (descriptions + commands)
-#   python3 copper_mkt.py post <folder>     post one unseen pic to the channel
+#   python3 copper_mkt.py post              advertise the next portfolio site
+#   python3 copper_mkt.py pic <folder>      post one unseen Twin Studio pic
+#   python3 copper_mkt.py sites | next      print the portfolio / next ad
 #   python3 copper_mkt.py stats             user + invite counts
 #
 # In a bot (python-telegram-bot v20+, async):
@@ -54,6 +60,106 @@ CHANNEL = ""
 APP_URL = "https://yules-twin-studio.vercel.app"
 APP_NAME = "Twin Studio"
 OWNER_NOTE = "built for yules"
+PORTFOLIO_URL = "https://yules-force-folio.netlify.app"
+
+# Every site in the portfolio — (name, url, blurb). The channel poster
+# walks this list one site per tick; /sites lists them all.
+PORTFOLIO = [
+    ('StitchDesk', 'https://stitch-desk-sage.vercel.app',
+     'AI receptionist for upholstery shops'),
+    ('AllerGerald', 'https://allergen-freebot.netlify.app',
+     'Food allergy safety AI for restaurants'),
+    ('BlogForge', 'https://blog-buildyou.netlify.app',
+     'Minimal blog engine — seed post: six AI models, one prompt, compared'),
+    ('Content Forge v2', 'https://content-force.netlify.app',
+     'Social content generator for indie builders — real save, searchable history, remix mode'),
+    ('Soul MD', 'https://soul-md.netlify.app',
+     'Generates SOUL.md files'),
+    ('Neural Codex Forge', 'https://neural-codex-forge.netlify.app',
+     'AI code forge'),
+    ('Yellow Brain', 'https://yellow-brain.netlify.app',
+     'Phone launcher PWA'),
+    ("Wick's Lantern", 'https://wicks-lantern.netlify.app',
+     "Muse's lantern"),
+    ('ExecYul', 'https://execyul.netlify.app',
+     'ExecYul PWA'),
+    ('StitchBot', 'https://stitch-bot.netlify.app',
+     'StitchDesk bot'),
+    ('Gritty Force', 'https://gritty-force.netlify.app',
+     'Gritty force game'),
+    ('Give Grow Grid', 'https://give-grow-grid.netlify.app',
+     'Give grow grid'),
+    ('Scotch n Stash', 'https://scotchnstash.netlify.app',
+     'Scotch and stash'),
+    ('Della Tarot', 'https://della-tarot.netlify.app',
+     'Tarot reading app'),
+    ('v1 Della', 'https://v1della.netlify.app',
+     'Della v1'),
+    ('Camo Lizard', 'https://camo-lizard.netlify.app',
+     'Camo lizard'),
+    ('Sprite Frank', 'https://sprite-frank.netlify.app',
+     'Sprite frank'),
+    ('Mochi and Pixel', 'https://mochiandpixel.netlify.app',
+     'Mochi and pixel'),
+    ('Thought AI D', 'https://thought-ai-d.netlify.app',
+     'Thought AI'),
+    ('Della Says', 'https://dellasays.netlify.app',
+     'Della says'),
+    ('Marketing-ish', 'https://marketing-ish.netlify.app',
+     'Marketing tool'),
+    ('Shine on Stardust', 'https://shineonstardust.netlify.app',
+     'SHINE stardust'),
+    ('Shine Cyber Doll', 'https://shine-cyber-doll.netlify.app',
+     'Original SHINE doll'),
+    ('Caption That', 'https://caption-that.netlify.app',
+     'Caption generator'),
+    ('AI Upholstery Receptionist', 'https://ai-stitchdesk-upholstery-receptionist.netlify.app',
+     'Upholstery receptionist'),
+    ('Factory Force Drab', 'https://factory-force-drab.vercel.app',
+     'Factory force'),
+    ('Eyes Mind', 'https://eyesmind.vercel.app',
+     'Eyes mind'),
+    ('EyeCode Exe', 'https://eyecode-exe.vercel.app',
+     'EyeCode'),
+    ('Force Forge', 'https://force-forge.vercel.app',
+     'Force forge'),
+    ('BuildYou Site', 'https://buildyou-site.vercel.app',
+     '--force ./buildyou'),
+    ('Upholstery Payments', 'https://upholstery-payments.vercel.app',
+     'Upholstery payments'),
+    ('AI Review Responder', 'https://ai-review-responder-three.vercel.app',
+     'Review responder'),
+    ('Art of Upholstery', 'https://art-of-upholstery.vercel.app',
+     'Art of upholstery'),
+    ('Deploy Exec', 'https://deployexec.vercel.app',
+     'Deploy exec'),
+    ('Focus Fairy Buddy', 'https://focus-fairy-buddy.vercel.app',
+     'ADHD focus buddy'),
+    ('Jungle Budgie', 'https://jungle-budgie.vercel.app',
+     'Jungle budgie'),
+    ('Nexus Audit', 'https://nexus-audit-inky.vercel.app',
+     'Nexus audit'),
+    ('VoxCraft', 'https://voxcraft-five.vercel.app',
+     'VoxCraft'),
+    ('ShipIt Web', 'https://shipit-web.vercel.app',
+     'ShipIt'),
+    ('SafeSpace Pro', 'https://safespace-pro.vercel.app',
+     'Hidden camera detector'),
+    ('Cat Mood', 'https://cat-mood.vercel.app',
+     'Cat mood'),
+    ('Business Card', 'https://business-card-cfs.vercel.app',
+     'CFS business card'),
+    ('VERITEX', 'https://veritex-pied.vercel.app',
+     'Voice stress analysis'),
+    ('Problem Solver', 'https://problem-solver-ten-blue.vercel.app',
+     '--force ./buildyou problem solver'),
+    ('OPERATE RAG Studio', 'https://operate-rag.vercel.app',
+     'Scaffold enhancer'),
+    ('OSINT Workstation', 'https://osint-workstation.vercel.app',
+     'Digital footprint audit'),
+    ('NOVA v2', 'https://nova-v2-phi.vercel.app',
+     'AI website admin — needs server host'),
+]
 
 # Bots that get a button on the team card. usernames verified alive
 # 2026-12-04; moneybot and Versus have dead tokens — add them back after
@@ -95,6 +201,7 @@ MKT_COMMANDS = [           # (command, description) merged into every bot
     ("team", "who you recruited"),
     ("ranks", "crew leaderboard"),
     ("share", "a caption + link to paste anywhere"),
+    ("sites", "every site yules built — one link each"),
 ]
 
 # ---------------------------------------------------------------- config io --
@@ -268,6 +375,9 @@ CREATE TABLE IF NOT EXISTS invites (
 CREATE TABLE IF NOT EXISTS posts (
   path TEXT PRIMARY KEY, ts INTEGER
 );
+CREATE TABLE IF NOT EXISTS ads (
+  idx INTEGER PRIMARY KEY, ts INTEGER
+);
 """
 
 
@@ -387,6 +497,71 @@ def crew_line():
     return alive
 
 
+def _h33(s):
+    """tiny stable hash (djb2) — picks the featured build deterministically."""
+    h = 5381
+    for ch in s.lower():
+        h = ((h * 33) + ord(ch)) & 0xFFFFFFFF
+    return h
+
+
+def site_of_day(bot="", day=None):
+    """the featured portfolio build for this bot today: rotates every day,
+    and each bot shows a different one the same day."""
+    if day is None:
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+    return PORTFOLIO[_h33("%s|%s" % (day, (bot or "").lower())) % len(PORTFOLIO)]
+
+
+def site_line(site):
+    """one HTML line for /sites."""
+    name, url, desc = site
+    line = "\u2022 <b>%s</b> \u2014 %s" % (html_escape(name), html_escape(url))
+    if desc:
+        line += " \u2014 <i>%s</i>" % html_escape(desc)
+    return line
+
+
+def sites_messages(current_bot=""):
+    """the whole portfolio as Telegram-sized HTML messages (<= 4096 each)."""
+    header = ("<b>every site yules built</b> \u2014 %d builds, one link each:\n\n"
+              % len(PORTFOLIO))
+    feat = site_of_day(current_bot)
+    footer = ("\n\nhub: %s\nfeatured today: <b>%s</b> \u2014 %s\n"
+              "/crew meets the bots that show you these."
+              % (PORTFOLIO_URL, html_escape(feat[0]), html_escape(feat[1])))
+    chunks = []
+    cur = header
+    for site in PORTFOLIO:
+        line = site_line(site) + "\n"
+        if len(cur) + len(line) > 3900 and cur:
+            chunks.append(cur.rstrip("\n"))
+            cur = ""
+        cur += line
+    cur += footer
+    chunks.append(cur)
+    return chunks
+
+
+def site_ad_text(site, uname=""):
+    """the channel ad for one portfolio build (HTML)."""
+    name, url, desc = site
+    lines = ["<b>%s</b>" % html_escape(name)]
+    if desc:
+        lines.append(html_escape(desc))
+    lines.append("")
+    lines.append(url)
+    lines.append("")
+    lines.append("%d builds in the portfolio: %s"
+                 % (len(PORTFOLIO), PORTFOLIO_URL))
+    if channel_url():
+        lines.append("new ones on the channel: %s" % channel_url())
+    if uname:
+        lines.append("via @%s \u2014 /sites in any crew bot lists them all."
+                     % uname)
+    return "\n".join(lines)
+
+
 def team_card(current_bot=""):
     """markdown text for /crew — the whole team on one card."""
     here = [u for _, u in CREW if u and u != current_bot]
@@ -399,6 +574,11 @@ def team_card(current_bot=""):
             lines.append("• <b>%s</b> — @%s%s" % (label, uname, tag))
     lines.append("")
     lines.append("make your own AI twin in a minute — %s" % APP_URL)
+    feat = site_of_day(current_bot)
+    lines.append("today's build: <b>%s</b> — %s"
+                 % (html_escape(feat[0]), html_escape(feat[1])))
+    lines.append("/sites — every one of the %d builds, one link each: %s"
+                 % (len(PORTFOLIO), PORTFOLIO_URL))
     if channel_url():
         lines.append("daily looks on the channel — %s" % channel_url())
     lines.append("")
@@ -417,6 +597,8 @@ def crew_buttons(current_bot=""):
     if channel_url():
         rows.append([InlineKeyboardButton("join the channel", url=channel_url())])
     rows.append([InlineKeyboardButton("make your twin", url=APP_URL)])
+    rows.append([InlineKeyboardButton("all %d builds" % len(PORTFOLIO),
+                                      url=PORTFOLIO_URL)])
     others = [u for _, u in CREW if u and u != current_bot]
     pairs = [others[i:i + 2] for i in range(0, len(others), 2)]
     for pair in pairs:
@@ -433,10 +615,35 @@ def invite_link(con, chat_id, bot_username):
 def share_caption(con, chat_id):
     code = user_code(con, chat_id)
     link = "%s?ref=%s" % (APP_URL, code)
-    c = ["my AI twin — made in twin studio", link]
+    c = ["my AI twin — made in twin studio", link,
+         "%d more builds: %s" % (len(PORTFOLIO), PORTFOLIO_URL)]
     if channel_url():
         c.append("more looks: %s" % channel_url())
     return "\n".join(c)
+
+
+# ---------------------------------------------------------------- rotation ---
+def next_site(con, repeat=False):
+    """-> (idx, site, wrapped): the next portfolio build to advertise.
+    Walks the list in order; once every build was posted it starts a new
+    tour at the first one (wrapped=True). repeat=True clears the tour."""
+    if repeat:
+        con.execute("DELETE FROM ads")
+        con.commit()
+    seen = {r[0] for r in con.execute("SELECT idx FROM ads")}
+    for i in range(len(PORTFOLIO)):
+        if i not in seen:
+            return i, PORTFOLIO[i], False
+    return 0, PORTFOLIO[0], True
+
+
+def mark_site(con, idx, wrapped=False):
+    """record a posted ad; a wrapped tour starts the seen-list over."""
+    if wrapped:
+        con.execute("DELETE FROM ads")
+    con.execute("INSERT OR REPLACE INTO ads(idx, ts) VALUES(?,?)",
+                (int(idx), int(time.time())))
+    con.commit()
 
 # ------------------------------------------------------------ telegram api ---
 def tg(token, method, **params):
@@ -533,7 +740,7 @@ def find_token(rel_dir):
 def attach(app):
     """wire the marketing handlers onto a python-telegram-bot v20 app.
 
-    Adds /crew /invite /team /ranks /share (group 0) and a /start
+    Adds /crew /invite /team /ranks /share /sites (group 0) and a /start
     deep-link catcher (group -1, so it runs BEFORE the bot's own
     /start handler without replacing it). Returns True on success.
     Never raises: a marketing layer must not kill a bot.
@@ -733,11 +940,23 @@ def attach(app):
         except Exception as e:                               # noqa: BLE001
             log("share: %s" % e)
 
+    async def on_sites(update, context):
+        try:
+            chat = update.effective_chat
+            if not chat or chat.type != "private":
+                return
+            me = _uname(context)
+            for chunk in sites_messages(me):
+                await update.message.reply_html(chunk)
+        except Exception as e:                               # noqa: BLE001
+            log("sites: %s" % e)
+
     try:
         app.add_handler(CommandHandler("start", on_start_ref), group=-1)
         for name, cb in (
             ("crew", on_crew), ("invite", on_invite), ("team", on_team),
             ("ranks", on_ranks), ("share", on_share),
+            ("sites", on_sites),
         ):
             app.add_handler(CommandHandler(name, cb))
         log("attach: ok — handlers registered (identity resolves per update)")
@@ -817,6 +1036,36 @@ def cmd_selftest():
     check("card has app link", APP_URL in card)
     cap = share_caption(con, 101)
     check("caption has ref link", ("%s?ref=%s" % (APP_URL, c1)) in cap)
+    check("caption names the portfolio", PORTFOLIO_URL in cap)
+    check("portfolio has 47 sites", len(PORTFOLIO) == 47)
+    check("every portfolio row is (name, https url, blurb)",
+          all(isinstance(r, tuple) and len(r) == 3
+              and r[0].strip() and r[1].startswith("https://")
+              for r in PORTFOLIO))
+    check("portfolio urls unique",
+          len({r[1] for r in PORTFOLIO}) == len(PORTFOLIO))
+    check("card names the portfolio", PORTFOLIO_URL in card)
+    check("card shows today's pick", site_of_day("Honey_dripbot")[0] in card)
+    sd1 = site_of_day("Honey_dripbot", day="2026-12-17")
+    sd2 = site_of_day("Honey_dripbot", day="2026-12-18")
+    check("site_of_day rotates by day", sd1 != sd2 or len(PORTFOLIO) == 1)
+    check("site_of_day differs per bot",
+          site_of_day("Honey_dripbot", day="2026-12-17")
+          != site_of_day("Whisper_dollbot", day="2026-12-17")
+          or len({site_of_day(u, day="2026-12-17")[1]
+                  for _, u in CREW}) > 1)
+    msgs = sites_messages("Honey_dripbot")
+    check("sites_messages fit Telegram's 4096 cap",
+          all(len(m) <= 4096 for m in msgs) and len(msgs) >= 1)
+    joined = "\n".join(msgs)
+    check("sites_messages list every site",
+          all(r[1] in joined for r in PORTFOLIO))
+    check("sites_messages carry the hub",
+          PORTFOLIO_URL in msgs[-1])
+    ad = site_ad_text(PORTFOLIO[0], "Honey_dripbot")
+    check("site_ad_text has name, url, hub, bot",
+          PORTFOLIO[0][0] in ad and PORTFOLIO[0][1] in ad
+          and PORTFOLIO_URL in ad and "@Honey_dripbot" in ad)
     # "when unset" must hold whatever the REAL ~/.copper/mkt.json carries —
     # it bleeds into CHANNEL at import time, so force the unset state around
     # these builds instead of trusting the ambient config (a set channel on
@@ -1024,15 +1273,62 @@ def cmd_selftest():
         CHANNEL = "@yules"
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = cmd_post(pdir)
-        check("cmd_post sends @name as chat_id",
+            rc = cmd_pic(pdir)
+        check("cmd_pic sends @name as chat_id",
               rc == 0 and sent["chat_id"] == "@yules" and sent["n"] == 1,
               "rc=%r chat_id=%r n=%r" % (rc, sent["chat_id"], sent["n"]))
-        check("cmd_post reports posted", "posted:" in buf.getvalue())
+        check("cmd_pic reports posted", "posted:" in buf.getvalue())
         with contextlib.redirect_stdout(io.StringIO()):
-            rc2 = cmd_post(pdir)
+            rc2 = cmd_pic(pdir)
         check("posted pic is marked seen",
               rc2 == 0 and sent["n"] == 1, "rc=%r n=%r" % (rc2, sent["n"]))
+
+        # --- site rotation on the channel: one portfolio build per tick ---
+        texts = []
+
+        def _fake_msg(token, method, **params):
+            if method == "getMe":
+                return True, {"username": "Honey_dripbot"}
+            if method == "sendMessage":
+                texts.append((params.get("chat_id"), params.get("text", ""),
+                              params.get("parse_mode")))
+                return True, {}
+            return True, {}
+
+        _g["tg"] = _fake_msg
+        con.execute("DELETE FROM ads")
+        con.commit()
+        order = []
+        for _i in range(len(PORTFOLIO)):
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = cmd_post()
+            order.append(rc)
+        check("cmd_post walks every site once",
+              all(r == 0 for r in order) and len(texts) == len(PORTFOLIO),
+              "rc=%r n=%r" % (order[:3], len(texts)))
+        check("site ads are distinct and in list order",
+              all(PORTFOLIO[i][1] in texts[i][1]
+                  for i in range(len(PORTFOLIO)))
+              and all(texts[i][0] == "@yules" and texts[i][2] == "HTML"
+                      for i in range(len(PORTFOLIO))))
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = cmd_post()
+        check("poster wraps into a new tour after the last site",
+              rc == 0 and len(texts) == len(PORTFOLIO) + 1
+              and PORTFOLIO[0][1] in texts[-1][1],
+              "rc=%r n=%r" % (rc, len(texts)))
+        row = con.execute("SELECT COUNT(*) FROM ads").fetchone()[0]
+        check("wrapped tour keeps one seen row", row == 1, "rows=%r" % row)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = cmd_post(repeat=True)
+        check("--repeat restarts the tour at site 1",
+              rc == 0 and PORTFOLIO[0][1] in texts[-1][1])
+        # no live token -> refuses cleanly
+        _g["find_token"] = lambda rel: None
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = cmd_post()
+        check("cmd_post no token -> rc 1", rc == 1)
+        _g["find_token"] = _fake_find
         CHANNEL = keep_ch
     finally:
         _g["tg_send_photo"], _g["tg"], _g["find_token"] = _old
@@ -1100,14 +1396,17 @@ def cmd_polish(merge=True):
         short = "part of the copper crew — your AI twin: %s" % APP_URL
         if len(short) > 120:
             short = short[:117] + "..."
+        feat = site_of_day(uname)
         desc_lines = [
             "part of yules's copper crew — a team of bots that works together.",
             "",
             "make your own AI twin in a minute: %s" % APP_URL,
+            "%d builds in the portfolio: %s" % (len(PORTFOLIO), PORTFOLIO_URL),
+            "today's pick: %s — %s" % (feat[0], feat[1]),
         ]
         if channel_url():
             desc_lines.append("daily looks on the channel: %s" % channel_url())
-        desc_lines += ["", "type /crew to meet the whole team."]
+        desc_lines += ["", "type /crew to meet the team · /sites lists every build."]
         desc = "\n".join(desc_lines)
 
         ok1, r1 = tg(tok, "setMyShortDescription", short_description=short)
@@ -1136,27 +1435,82 @@ def cmd_polish(merge=True):
     return 0
 
 
-def cmd_post(folder, bot_label=None, repeat=False):
-    """post one unseen image from `folder` to the channel."""
+def channel_problem():
+    """'' when the channel is postable, else the fix text to print."""
     if channel_is_placeholder(CHANNEL or ""):
-        print("CHANNEL is still the doc placeholder (@yourchannel) — that is"
-              " not a real channel; nothing was posted. one line fixes it:\n"
-              '  echo \'{"channel": "@YOUR-REAL-CHANNEL"}\' > ~/.copper/mkt.json\n'
-              "then add ONE of your bots as admin in the channel settings"
-              " (Manage Channel -> Administrators -> Add Bot).")
-        return 2
+        return ("CHANNEL is still the doc placeholder (@yourchannel) — that is"
+                " not a real channel; nothing was posted. one line fixes it:\n"
+                '  echo \'{"channel": "@YOUR-REAL-CHANNEL"}\' > ~/.copper/mkt.json\n'
+                "then add ONE of your bots as admin in the channel settings"
+                " (Manage Channel -> Administrators -> Add Bot).")
     if not channel_chat_id():
         if channel_url():
-            print("CHANNEL ('%s') is an invite link or non-Telegram URL —"
-                  " bots cannot post to those. either make the channel public"
-                  " (t.me/name) or paste its numeric id as CHANNEL in"
-                  " ~/.copper/mkt.json (channel -> Manage Channel ->"
-                  " Information)." % (CHANNEL or ""))
-        else:
-            print("CHANNEL is not set. one line fixes it:\n"
-                  '  echo \'{"channel": "@YOUR-REAL-CHANNEL"}\' > ~/.copper/mkt.json\n'
-                  "then add ONE of your bots as admin in the channel settings"
-                  " (Manage Channel -> Administrators -> Add Bot).")
+            return ("CHANNEL ('%s') is an invite link or non-Telegram URL —"
+                    " bots cannot post to those. either make the channel public"
+                    " (t.me/name) or paste its numeric id as CHANNEL in"
+                    " ~/.copper/mkt.json (channel -> Manage Channel ->"
+                    " Information)." % (CHANNEL or ""))
+        return ("CHANNEL is not set. one line fixes it:\n"
+                '  echo \'{"channel": "@YOUR-REAL-CHANNEL"}\' > ~/.copper/mkt.json\n'
+                "then add ONE of your bots as admin in the channel settings"
+                " (Manage Channel -> Administrators -> Add Bot).")
+    return ""
+
+
+def _live_bot_token(bot_label=None):
+    """pick a live poster token: --bot label first, else the first live one.
+    -> (token, username) or (None, '')."""
+    order = TOKEN_DIRS
+    if bot_label:
+        order = [t for t in TOKEN_DIRS if t[0].lower() == bot_label.lower()] + order
+    for _label, rel in order:
+        tok = find_token(rel)
+        if not tok:
+            continue
+        ok, res = tg(tok, "getMe")
+        if ok:
+            return tok, (res or {}).get("username", "")
+    return None, ""
+
+
+def _post_error_hint(err, uname):
+    if ("not a member" in str(err) or "chat not found" in str(err)
+            or "admin" in str(err).lower()):
+        print("fix: open the channel -> Manage Channel -> Administrators ->"
+              " Add Bot -> @%s, then rerun." % uname)
+
+
+def cmd_post(bot_label=None, repeat=False):
+    """advertise the next portfolio site on the channel (one site per tick)."""
+    bad = channel_problem()
+    if bad:
+        print(bad)
+        return 2
+    con = db()
+    idx, site, wrapped = next_site(con, repeat=repeat)
+    name, url, _desc = site
+    tok, uname = _live_bot_token(bot_label)
+    if not tok:
+        print("no live bot token found — cannot post.")
+        return 1
+    ok, err = tg(tok, "sendMessage", chat_id=channel_chat_id(),
+                 text=site_ad_text(site, uname), parse_mode="HTML")
+    if ok:
+        mark_site(con, idx, wrapped)
+        print("posted: %d/%d %s — %s%s (to %s)" % (
+            idx + 1, len(PORTFOLIO), name, url,
+            " [new tour]" if wrapped else "", channel_chat_id()))
+        return 0
+    print("post failed: %s" % err)
+    _post_error_hint(err, uname)
+    return 1
+
+
+def cmd_pic(folder, bot_label=None, repeat=False):
+    """post one unseen Twin Studio pic from `folder` to the channel."""
+    bad = channel_problem()
+    if bad:
+        print(bad)
         return 2
     if not os.path.isdir(folder):
         print("folder not found: %s" % folder)
@@ -1177,26 +1531,10 @@ def cmd_post(folder, bot_label=None, repeat=False):
               % (len(imgs), folder))
         return 0
     pick = random.choice(fresh)
-
-    # pick a poster token: --bot label, else the first live one
-    order = TOKEN_DIRS
-    if bot_label:
-        order = [t for t in TOKEN_DIRS if t[0].lower() == bot_label.lower()] + order
-    tok = None
-    uname = ""
-    for label, rel in order:
-        tok = find_token(rel)
-        if not tok:
-            continue
-        ok, res = tg(tok, "getMe")
-        if ok:
-            uname = (res or {}).get("username", "")
-            break
-        tok = None
+    tok, uname = _live_bot_token(bot_label)
     if not tok:
         print("no live bot token found — cannot post.")
         return 1
-
     caption = ("<b>twin studio</b> — your AI twin, for pics, try-ons, and fun.\n"
                "one photo, one minute: %s" % APP_URL)
     if uname:
@@ -1209,10 +1547,24 @@ def cmd_post(folder, bot_label=None, repeat=False):
         print("posted: %s (to %s)" % (os.path.basename(pick), channel_chat_id()))
         return 0
     print("post failed: %s" % err)
-    if "not a member" in str(err) or "chat not found" in str(err) or "admin" in str(err).lower():
-        print("fix: open the channel -> Manage Channel -> Administrators ->"
-              " Add Bot -> @%s, then rerun." % uname)
+    _post_error_hint(err, uname)
     return 1
+
+
+def cmd_sites():
+    for name, url, desc in PORTFOLIO:
+        print("%s — %s%s" % (name, url, ("  (%s)" % desc) if desc else ""))
+    print("\n%d builds — hub: %s" % (len(PORTFOLIO), PORTFOLIO_URL))
+    return 0
+
+
+def cmd_next():
+    con = db()
+    idx, site, wrapped = next_site(con)
+    print("next ad: %d/%d %s — %s%s" % (
+        idx + 1, len(PORTFOLIO), site[0], site[1],
+        " (new tour)" if wrapped else ""))
+    return 0
 
 
 def main(argv=None):
@@ -1222,10 +1574,18 @@ def main(argv=None):
     sub.add_parser("card", help="print the team card")
     sub.add_parser("stats", help="user + invite counts")
     sub.add_parser("polish", help="market every bot in the Telegram directory")
-    p = sub.add_parser("post", help="post one unseen pic to the channel")
-    p.add_argument("folder")
+    p = sub.add_parser("post", help="advertise the next portfolio site on the channel")
+    p.add_argument("folder", nargs="?", default=None,
+                   help="legacy: a folder name posts a Twin Studio pic instead")
     p.add_argument("--bot", default=None, help="poster bot label (default: any live)")
-    p.add_argument("--repeat", action="store_true", help="forget what was posted")
+    p.add_argument("--repeat", action="store_true",
+                   help="start the site tour over from the first build")
+    q = sub.add_parser("pic", help="post one unseen Twin Studio pic to the channel")
+    q.add_argument("folder")
+    q.add_argument("--bot", default=None, help="poster bot label (default: any live)")
+    q.add_argument("--repeat", action="store_true", help="forget what was posted")
+    sub.add_parser("sites", help="print the whole portfolio (name + link)")
+    sub.add_parser("next", help="show which site the next post will advertise")
     args = ap.parse_args(argv)
 
     if args.cmd == "selftest":
@@ -1237,7 +1597,15 @@ def main(argv=None):
     if args.cmd == "polish":
         return cmd_polish()
     if args.cmd == "post":
-        return cmd_post(args.folder, args.bot, args.repeat)
+        if args.folder:
+            return cmd_pic(args.folder, args.bot, args.repeat)
+        return cmd_post(args.bot, args.repeat)
+    if args.cmd == "pic":
+        return cmd_pic(args.folder, args.bot, args.repeat)
+    if args.cmd == "sites":
+        return cmd_sites()
+    if args.cmd == "next":
+        return cmd_next()
     ap.print_help()
     return 0
 
