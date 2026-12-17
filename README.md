@@ -39,20 +39,24 @@ Then, from the clone (any path works — the lines below assume `~/copper-crew`)
 **1. install + patch the bots** (adds `/crew /invite /team /ranks /share /sites` +
 the referral catcher to every python-telegram-bot v20 bot; v13-style bots are
 reported, never touched; each patch is backed up and self-reverts on any
-syntax failure). The channel must be your REAL handle — the doc-style
-placeholder `@yourchannel` is refused by setup, by `post`, and by `polish`
-(it once shipped to `mkt.json` and every timed post failed quietly):
+syntax failure). The channel defaults to yules's build log
+**https://t.me/forcebuildyou** (`@forcebuildyou`, `--force ./buildyou`) —
+no `CHANNEL=` needed:
 
 ```bash
-CHANNEL=@YOUR-REAL-CHANNEL bash ~/copper-crew/copper-mkt-setup.sh
+bash ~/copper-crew/copper-mkt-setup.sh
 ```
 
-No channel yet? Run it without `CHANNEL=` — everything else still works, and
-the one-line fix later is:
+Override it with `CHANNEL=@other-handle bash ~/copper-crew/copper-mkt-setup.sh`
+or later, one line, no rerun:
 
 ```bash
-echo '{"channel": "@YOUR-REAL-CHANNEL"}' > ~/.copper/mkt.json
+echo '{"channel": "@other-handle"}' > ~/.copper/mkt.json
 ```
+
+The doc-style placeholder (`@yourchannel`) is refused by setup and ignored
+everywhere: an old placeholder in `mkt.json` falls back to the built-in
+default (it once shipped verbatim and every timed post failed quietly).
 
 **2. restart + market the bots inside Telegram itself** (profile text and
 command lists — what people see in search and before they press Start;
@@ -119,14 +123,16 @@ yourself. The db is per-phone (no server), so counts are the phone's truth.
 ## Honest limits
 
 - The phone half is **verified against PTB-faithful stubs, offline**:
-  `selftest` (75 checks — codes, db, referrals, cards, captions, the
+  `selftest` (78 checks — codes, db, referrals, cards, captions, the
   portfolio list (47 rows, https urls, unique), the site-of-the-day pick
   (rotates by day and differs per bot), `/sites` message chunks (every site
   listed, each message <= Telegram's 4096 cap), token reads from real
   `.env`/`token.txt` fixtures on disk, a full drive of the /start deep-link
   handler, including the pre-initialize failure mode where a real bot's
   username/token raise before `run_polling`, chat_id addressing for every
-  channel spelling, and a stubbed drive of the poster: `cmd_pic` records
+  channel spelling, the built-in default channel + a placeholder `mkt.json`
+  falling back to it while a real one overrides it, and a stubbed drive of
+  the poster: `cmd_pic` records
   the exact chat_id that would reach Telegram, and `cmd_post` walks all 47
   sites in order, wraps into a new tour, honours `--repeat`, and refuses
   cleanly with no live token) runs green anywhere — including with a real

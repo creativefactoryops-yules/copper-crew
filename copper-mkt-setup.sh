@@ -2,7 +2,8 @@
 # copper-mkt-setup — install the team marketing layer onto the Copper Army.
 #
 # usage:  bash copper-mkt-setup.sh                 (plain install)
-#         CHANNEL=@YOUR-REAL-CHANNEL bash copper-mkt-setup.sh   (install + channel)
+#         CHANNEL=@other-handle bash copper-mkt-setup.sh        (install + channel override)
+#         (the channel defaults to @forcebuildyou — no CHANNEL= needed)
 #         bash copper-mkt-setup.sh --revert        (undo every patch)
 #
 # the doc placeholder ("@yourchannel") is REFUSED as a channel value — it
@@ -127,14 +128,15 @@ if [ -n "${CHANNEL:-}" ]; then
   printf '{"channel": "%s"}\n' "$CHANNEL" > "$H/.copper/mkt.json"
   echo "channel set     -> $H/.copper/mkt.json ($CHANNEL)"
 elif is_placeholder_json "$H/.copper/mkt.json"; then
-  echo "channel config  -> STILL THE PLACEHOLDER in $H/.copper/mkt.json —"
-  echo "  timed posts refuse it. one line fixes it:"
-  echo '  echo '\''{"channel": "@<real-handle>"}'\'' > ~/.copper/mkt.json'
+  echo "channel config  -> $H/.copper/mkt.json holds the old placeholder —"
+  echo "  it is ignored; the built-in default @forcebuildyou applies. pin it:"
+  echo '  echo '\''{"channel": "@forcebuildyou"}'\'' > ~/.copper/mkt.json'
 elif [ -f "$H/.copper/mkt.json" ]; then
   echo "channel config  -> $H/.copper/mkt.json (already there)"
 else
-  echo "channel config  -> not set. one line later, no rerun needed:"
-  echo '  echo '\''{"channel": "@<real-handle>"}'\'' > ~/.copper/mkt.json'
+  echo "channel config  -> no mkt.json; the built-in default @forcebuildyou applies."
+  echo "  override one line anytime (no rerun needed):"
+  echo '  echo '\''{"channel": "@other-handle"}'\'' > ~/.copper/mkt.json'
 fi
 
 # ------------------------------------------------------------ 3. patch bots --

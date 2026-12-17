@@ -16,9 +16,9 @@
 # POST_DIR ~/twin-posts) posts one unseen pic instead.
 #
 # one-time needs (see README.md):
-#   - echo '{"channel": "@YOUR-REAL-CHANNEL"}' > ~/.copper/mkt.json
-#     (the doc placeholder "@yourchannel" is refused — `post` exits 2 with
-#      the fix, logged here, no pic burned)
+#   - the channel defaults to @forcebuildyou — nothing to configure; override
+#     with:  echo '{"channel": "@other-handle"}' > ~/.copper/mkt.json
+#     (the old doc placeholder "@yourchannel" is ignored — the default wins)
 #   - add ONE of your bots as channel admin (Manage Channel -> Administrators)
 
 set -u
