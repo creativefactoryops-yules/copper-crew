@@ -50,13 +50,16 @@ import urllib.request
 from html import escape as html_escape
 
 # ---------------------------------------------------------------- config ----
-# The channel is the ONE thing this file cannot guess. Set it either here,
-# or in ~/.copper/mkt.json  {"channel": "@YOUR-REAL-CHANNEL"}  (written by
-# copper-mkt-setup.sh when you run it as:  CHANNEL=@YOUR-REAL-CHANNEL bash ...)
-# The doc-style placeholder ("@yourchannel" etc.) is refused everywhere: it
+# The channel: yules's build log @forcebuildyou is built in as the DEFAULT,
+# so a fresh clone posts with no config at all. Override it here or in
+# ~/.copper/mkt.json  {"channel": "@other-handle"}  (written by
+# copper-mkt-setup.sh when you run it as:  CHANNEL=@other-handle bash ...).
+# The doc-style placeholder ("@yourchannel" etc.) is ignored everywhere: it
 # once shipped verbatim to a real mkt.json and every timed post then aimed
-# at a channel that does not exist.
-CHANNEL = ""
+# at a channel that does not exist, so a placeholder in mkt.json now falls
+# back to the built-in default.
+DEFAULT_CHANNEL = "@forcebuildyou"
+CHANNEL = DEFAULT_CHANNEL
 APP_URL = "https://yules-twin-studio.vercel.app"
 APP_NAME = "Twin Studio"
 OWNER_NOTE = "built for yules"
@@ -206,20 +209,23 @@ MKT_COMMANDS = [           # (command, description) merged into every bot
 
 # ---------------------------------------------------------------- config io --
 def _load_overrides():
-    """merge ~/.copper/mkt.json over the constants (channel, app_url)."""
+    """merge ~/.copper/mkt.json over the constants (channel, app_url).
+
+    An empty or placeholder channel in mkt.json is IGNORED so it falls back
+    to DEFAULT_CHANNEL — the old "@YOUR-REAL-CHANNEL" paste must not unset
+    the built-in channel."""
     global CHANNEL, APP_URL
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
             cfg = json.load(fh)
         if isinstance(cfg.get("channel"), str):
-            CHANNEL = cfg["channel"].strip()
+            ch = cfg["channel"].strip()
+            if ch and not channel_is_placeholder(ch):
+                CHANNEL = ch
         if isinstance(cfg.get("app_url"), str) and cfg["app_url"].strip().startswith("http"):
             APP_URL = cfg["app_url"].strip()
     except (OSError, ValueError):
         pass
-
-
-_load_overrides()
 
 
 _PLACEHOLDER_CHANNELS = {"yourchannel", "your-channel", "your_channel",
@@ -267,6 +273,9 @@ def channel_is_placeholder(c):
     Callers treat it exactly like unset.
     """
     return _channel_name_of(c).lower() in _PLACEHOLDER_CHANNELS
+
+
+_load_overrides()          # after channel_is_placeholder — the loader calls it
 
 
 def channel_url():
@@ -969,7 +978,7 @@ def attach(app):
 def cmd_selftest():
     """offline test suite. exit 0 iff every check passes."""
     import tempfile
-    global DB_PATH, CHANNEL
+    global DB_PATH, CHANNEL, CONFIG_PATH
     failures = []
 
     def check(name, cond, detail=""):
@@ -1106,7 +1115,33 @@ def cmd_selftest():
     CHANNEL = "https://t.me/yourchannel"
     check("channel_url placeholder (t.me form)", channel_url() == "")
     check("chat_id placeholder (t.me form)", channel_chat_id() == "")
-    CHANNEL = old
+    CHANNEL = DEFAULT_CHANNEL
+    check("default channel is the real one",
+          channel_url() == "https://t.me/forcebuildyou"
+          and channel_chat_id() == "@forcebuildyou")
+    # drive the REAL loader against a temp mkt.json: a placeholder is
+    # ignored (falls back to the default), a real handle overrides it
+    keep_cfg = CONFIG_PATH
+    cfgp = os.path.join(tmp, "mkt.json")
+    try:
+        with open(cfgp, "w", encoding="utf-8") as fh:
+            json.dump({"channel": "@YOUR-REAL-CHANNEL"}, fh)
+        CONFIG_PATH = cfgp
+        CHANNEL = DEFAULT_CHANNEL
+        _load_overrides()
+        check("placeholder mkt.json falls back to default",
+              CHANNEL == DEFAULT_CHANNEL
+              and channel_chat_id() == "@forcebuildyou")
+        with open(cfgp, "w", encoding="utf-8") as fh:
+            json.dump({"channel": "@someotherchannel"}, fh)
+        CHANNEL = DEFAULT_CHANNEL
+        _load_overrides()
+        check("real mkt.json channel overrides the default",
+              CHANNEL == "@someotherchannel"
+              and channel_chat_id() == "@someotherchannel")
+    finally:
+        CONFIG_PATH = keep_cfg
+        CHANNEL = old
 
     print("attach:")
     check("attach(None) is safe", attach(None) is False)
@@ -1373,9 +1408,10 @@ def cmd_polish(merge=True):
     """market every bot inside Telegram itself: profile text + command list."""
     print("=== copper-mkt polish — directory self-marketing ===")
     if channel_is_placeholder(CHANNEL or ""):
-        print("note: CHANNEL is still the doc placeholder (@yourchannel) — no"
-              " channel line went into any profile. one line fixes it:\n"
-              '  echo \'{"channel": "@YOUR-REAL-CHANNEL"}\' > ~/.copper/mkt.json\n'
+        print("note: CHANNEL is the doc placeholder (@yourchannel) — no"
+              " channel line went into any profile. the built-in default is"
+              " @forcebuildyou; write it back with:\n"
+              '  echo \'{"channel": "@forcebuildyou"}\' > ~/.copper/mkt.json\n'
               "then rerun polish.")
     elif not channel_url():
         print("note: CHANNEL is not set — profile text goes out without a"
@@ -1438,9 +1474,10 @@ def cmd_polish(merge=True):
 def channel_problem():
     """'' when the channel is postable, else the fix text to print."""
     if channel_is_placeholder(CHANNEL or ""):
-        return ("CHANNEL is still the doc placeholder (@yourchannel) — that is"
-                " not a real channel; nothing was posted. one line fixes it:\n"
-                '  echo \'{"channel": "@YOUR-REAL-CHANNEL"}\' > ~/.copper/mkt.json\n'
+        return ("CHANNEL is the doc placeholder (@yourchannel) — that is"
+                " not a real channel; nothing was posted. the built-in"
+                " default is @forcebuildyou; write it back with:\n"
+                '  echo \'{"channel": "@forcebuildyou"}\' > ~/.copper/mkt.json\n'
                 "then add ONE of your bots as admin in the channel settings"
                 " (Manage Channel -> Administrators -> Add Bot).")
     if not channel_chat_id():
@@ -1451,7 +1488,7 @@ def channel_problem():
                     " ~/.copper/mkt.json (channel -> Manage Channel ->"
                     " Information)." % (CHANNEL or ""))
         return ("CHANNEL is not set. one line fixes it:\n"
-                '  echo \'{"channel": "@YOUR-REAL-CHANNEL"}\' > ~/.copper/mkt.json\n'
+                '  echo \'{"channel": "@forcebuildyou"}\' > ~/.copper/mkt.json\n'
                 "then add ONE of your bots as admin in the channel settings"
                 " (Manage Channel -> Administrators -> Add Bot).")
     return ""
