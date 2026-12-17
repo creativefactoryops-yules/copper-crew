@@ -19,7 +19,8 @@
 #
 # after it: restart the bots (copper crew), then run
 #   python3 ~/copper/copper_mkt.py polish
-# to market every bot inside Telegram itself.
+# to market every bot inside Telegram itself. the channel poster then
+# advertises the whole portfolio on rotation (one site per tick).
 #
 # MKT_HOME is a test override (defaults to $HOME) — leave it alone on the
 # phone; repo-side checks use it to verify the patcher on a fake home.
@@ -244,7 +245,7 @@ if python3 "$MOD_DIR/copper_mkt.py" selftest; then
     echo "  1. copper crew                      # start the bots with the layer"
   fi
   echo "  2. python3 ~/copper/copper_mkt.py polish     # directory marketing"
-  echo "  3. bash copper-mkt-post.sh start     # timed channel posts (every 6h; 1440 = nightly)"
+  echo "  3. bash copper-mkt-post.sh start     # timed portfolio ads (one site per tick; every 6h; 1440 = nightly)"
   echo "     (after adding one bot as channel admin — see README.md)"
 else
   echo "selftest failed — do NOT restart the bots; paste the output above."

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# copper-mkt-post — the channel grower. Posts one unseen Twin Studio pic to
-# the channel on a timer, so the channel sells the app while you sleep.
+# copper-mkt-post — the channel grower. Advertises the next site in yules's
+# portfolio to the channel on a timer — one build per tick, on rotation over
+# all 47, so the channel sells the whole portfolio while you sleep.
+# (The poster spins up a fresh `copper_mkt.py post` each tick, so the site
+# list lives in copper_mkt.py — nothing to configure here.)
 #
 # usage: copper-mkt-post.sh start [minutes]   (default 360 = every 6h;
 #        1440 = nightly. minutes, not seconds — the loop sleeps min*60)
 #        copper-mkt-post.sh once              (post right now, no loop)
 #        copper-mkt-post.sh stop | status | log [lines]
 #
-# where the pics come from: POST_DIR (default ~/twin-posts). drop the twin
-# studio downloads you like in there — .jpg/.png/.webp. each is posted once;
-# `start 360 --repeat` forgets the seen list and cycles again.
+# `post` walks PORTFOLIO in copper_mkt.py in order, one site per tick; after
+# the last one it starts a new tour at the first. `--repeat` clears the tour.
+# Twin Studio photos still work: `copper_mkt.py pic <folder>` (default
+# POST_DIR ~/twin-posts) posts one unseen pic instead.
 #
 # one-time needs (see README.md):
 #   - echo '{"channel": "@YOUR-REAL-CHANNEL"}' > ~/.copper/mkt.json
@@ -45,7 +49,7 @@ run_once() {
     echo "module missing: $MOD"
     return 1
   fi
-  out=$(python3 "$MOD" post "$DIR" ${REPEAT:+--repeat} 2>&1)
+  out=$(python3 "$MOD" post ${REPEAT:+--repeat} 2>&1)
   echo "$ts $out" >> "$LOG"
   echo "$out"
   case "$out" in *posted:*) return 0;; *) return 1;; esac
@@ -89,7 +93,7 @@ case "${1:-status}" in
     export REPEAT                       # the loop re-execs this script
     nohup bash "$0" _loop >> "$LOG" 2>&1 &
     sleep 1
-    pid_alive && echo "posting from $DIR every $(cat "$IVF") min (pid $(cat "$PIDF"))" \
+    pid_alive && echo "posting portfolio sites every $(cat "$IVF") min (pid $(cat "$PIDF"))" \
                 || { echo "failed to start — tail $LOG"; exit 1; }
     ;;
   _loop) loop ;;
@@ -98,7 +102,7 @@ case "${1:-status}" in
     ;;
   status)
     if pid_alive; then echo "running: pid $(cat "$PIDF") every $(cat "$IVF" 2>/dev/null || echo "$DEF") min"; else echo "not running"; fi
-    echo "dir:    $DIR   ($(find "$DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | wc -l) pics)"
+    echo "dir:    $DIR   ($(find "$DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | wc -l) pics, for 'pic' mode)"
     echo "log:    $LOG"
     ;;
   log)  tail -n "${2:-40}" "$LOG" 2>/dev/null || echo "(no log yet)" ;;
