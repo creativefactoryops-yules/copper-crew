@@ -1,26 +1,22 @@
-# Copper Crew — the crew markets itself
+# Copper Crew — the crew markets yules's portfolio + channel
 
-Two halves, one team: the **app** (Twin Studio — repo
-`creativefactoryops-yules/twin-studio`, live on Vercel) and the **bots**
-(the Copper Army on your phone). Each one sells the other — **and the crew
-sells the whole portfolio**: 47 sites built by yules, listed in
-`PORTFOLIO` in `copper_mkt.py` (hub: https://yules-force-folio.netlify.app).
-**This repo is the phone half** — split out of twin-studio's `growth/` on
-2026-12-09. The app half (share sheet with invite link, crew chips, and the
-channel button that appears once `CHANNEL_URL` is set in twin-studio's
-`index.html`) lives in the twin-studio repo.
+The **bots** (the Copper Army on your phone) sell two things and nothing
+else: **yules's portfolio** — 47 sites, listed in `PORTFOLIO` in
+`copper_mkt.py` (hub: https://yules-force-folio.netlify.app) — and the
+**channel** `@forcebuildyou` (https://t.me/forcebuildyou). No app link, no
+"make your twin": the bots point at the portfolio and the channel.
 
 ```
-app ──share/caption──▶ new users  ──crew chips──▶ the bots
-bots ──/crew + /sites + profiles──▶ new users ──"make your twin"──▶ the app
 channel ◀──timed ads: next portfolio site── bots ──admin──▶ whole portfolio
+bots ──/crew + /sites + profiles──▶ new users ──"all 47 builds"──▶ portfolio
+bots ──/invite + ?start= codes──▶ team recruiting across every bot
 ```
 
 Everything here is **path-independent**: clone this repo to any directory
 (`~/copper-crew` below is just the example) — no script assumes where the
 clone lives. The runtime homes are unchanged: `~/copper/copper_mkt.py`
 (where setup installs the module the bots import), `~/.copper/` (config +
-the shared db), `~/twin-posts` (pics to post).
+the shared db).
 
 ## Phone side — get it there, then 3 pastes
 
@@ -99,11 +95,11 @@ Other CLI modes (on the phone, after setup):
 ```bash
 python3 ~/copper/copper_mkt.py sites    # the whole portfolio, name + link
 python3 ~/copper/copper_mkt.py next     # which site the next tick advertises
-python3 ~/copper/copper_mkt.py pic ~/twin-posts   # post one unseen Twin Studio pic
 ```
 
-`pic` is the old Twin-Studio-photo poster, kept as a separate mode —
-`copper-mkt-post.sh` itself now posts portfolio site ads.
+`copper-mkt-post.sh` posts portfolio site ads — one site per tick, all 47 on
+rotation. There is no photo poster any more: the pack markets the portfolio
+and the channel only.
 
 ## How the team-recruiting works
 
@@ -123,7 +119,7 @@ yourself. The db is per-phone (no server), so counts are the phone's truth.
 ## Honest limits
 
 - The phone half is **verified against PTB-faithful stubs, offline**:
-  `selftest` (78 checks — codes, db, referrals, cards, captions, the
+  `selftest` (79 checks — codes, db, referrals, cards, captions, the
   portfolio list (47 rows, https urls, unique), the site-of-the-day pick
   (rotates by day and differs per bot), `/sites` message chunks (every site
   listed, each message <= Telegram's 4096 cap), token reads from real
@@ -131,20 +127,18 @@ yourself. The db is per-phone (no server), so counts are the phone's truth.
   handler, including the pre-initialize failure mode where a real bot's
   username/token raise before `run_polling`, chat_id addressing for every
   channel spelling, the built-in default channel + a placeholder `mkt.json`
-  falling back to it while a real one overrides it, and a stubbed drive of
-  the poster: `cmd_pic` records
-  the exact chat_id that would reach Telegram, and `cmd_post` walks all 47
-  sites in order, wraps into a new tour, honours `--repeat`, and refuses
-  cleanly with no live token) runs green anywhere — including with a real
-  `~/.copper/mkt.json` present (channel set or not); the patcher was
+  falling back to it while a real one overrides it, that the card/caption
+  carry no twin-studio link, and a stubbed drive of the poster: `cmd_post`
+  walks all 47 sites in order, wraps into a new tour, honours `--repeat`,
+  and refuses cleanly with no live token) runs green anywhere — including
+  with a real `~/.copper/mkt.json` present (channel set or not); the patcher was
   verified against fixture bots (patch, idempotent re-run, revert,
   auto-revert). Nothing here has talked to Telegram from the repo — that
   happens on your phone at `copper crew` / `polish` / `post`.
 - moneybot and Versus have dead tokens — they stay out until @BotFather
   reissues (add them back in `CREW` / `TOKEN_DIRS` in `copper_mkt.py`).
-- Web referral codes live in the visitor's browser only (no backend on the
-  app by design — the photo never leaves the browser). The bot referral db
-  is where the real counting happens.
+- Recruiting counts live in the bot referral db (`~/.copper/growth.db`) —
+  per-phone, no server.
 - `polish` overwrites each bot's *description* text (that's the point) but
   merges command lists; if a bot had hand-written about text you love, re-set
   it in @BotFather afterwards.
@@ -156,5 +150,4 @@ python3 copper_mkt.py selftest
 bash -n copper-mkt-setup.sh && bash -n copper-mkt-post.sh
 ```
 
-The app-side gate (`node growth/check_app.mjs` — inline JS parse + id
-cross-check) stayed in twin-studio, next to the `index.html` it checks.
+No app is involved: the bots market the portfolio and the channel only.

@@ -2,7 +2,7 @@
 # copper_mkt — the Copper Army's team marketing layer.
 #
 # One module, every bot. It gives each bot:
-#   /crew    the team card — buttons to the channel, the app, and the sibling bots
+#   /crew    the team card — buttons to the channel, the portfolio, and the sibling bots
 #   /invite  your personal referral link (works across the whole crew)
 #   /team    how many people you recruited, and who they are
 #   /ranks   the crew leaderboard
@@ -28,7 +28,6 @@
 #   python3 copper_mkt.py polish            market every bot in the Telegram
 #                                          directory (descriptions + commands)
 #   python3 copper_mkt.py post              advertise the next portfolio site
-#   python3 copper_mkt.py pic <folder>      post one unseen Twin Studio pic
 #   python3 copper_mkt.py sites | next      print the portfolio / next ad
 #   python3 copper_mkt.py stats             user + invite counts
 #
@@ -40,7 +39,6 @@ import argparse
 import asyncio
 import json
 import os
-import random
 import re
 import sqlite3
 import sys
@@ -60,9 +58,6 @@ from html import escape as html_escape
 # back to the built-in default.
 DEFAULT_CHANNEL = "@forcebuildyou"
 CHANNEL = DEFAULT_CHANNEL
-APP_URL = "https://yules-twin-studio.vercel.app"
-APP_NAME = "Twin Studio"
-OWNER_NOTE = "built for yules"
 PORTFOLIO_URL = "https://yules-force-folio.netlify.app"
 
 # Every site in the portfolio — (name, url, blurb). The channel poster
@@ -209,12 +204,12 @@ MKT_COMMANDS = [           # (command, description) merged into every bot
 
 # ---------------------------------------------------------------- config io --
 def _load_overrides():
-    """merge ~/.copper/mkt.json over the constants (channel, app_url).
+    """merge ~/.copper/mkt.json over the constants (channel).
 
     An empty or placeholder channel in mkt.json is IGNORED so it falls back
     to DEFAULT_CHANNEL — the old "@YOUR-REAL-CHANNEL" paste must not unset
     the built-in channel."""
-    global CHANNEL, APP_URL
+    global CHANNEL
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
             cfg = json.load(fh)
@@ -222,8 +217,6 @@ def _load_overrides():
             ch = cfg["channel"].strip()
             if ch and not channel_is_placeholder(ch):
                 CHANNEL = ch
-        if isinstance(cfg.get("app_url"), str) and cfg["app_url"].strip().startswith("http"):
-            APP_URL = cfg["app_url"].strip()
     except (OSError, ValueError):
         pass
 
@@ -380,9 +373,6 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS invites (
   recruiter INTEGER, new_user INTEGER, bot TEXT, ts INTEGER,
   PRIMARY KEY (recruiter, new_user)
-);
-CREATE TABLE IF NOT EXISTS posts (
-  path TEXT PRIMARY KEY, ts INTEGER
 );
 CREATE TABLE IF NOT EXISTS ads (
   idx INTEGER PRIMARY KEY, ts INTEGER
@@ -582,14 +572,14 @@ def team_card(current_bot=""):
         if uname:
             lines.append("• <b>%s</b> — @%s%s" % (label, uname, tag))
     lines.append("")
-    lines.append("make your own AI twin in a minute — %s" % APP_URL)
+    lines.append("yules's portfolio — %d builds, one link each: %s"
+                 % (len(PORTFOLIO), PORTFOLIO_URL))
     feat = site_of_day(current_bot)
     lines.append("today's build: <b>%s</b> — %s"
                  % (html_escape(feat[0]), html_escape(feat[1])))
-    lines.append("/sites — every one of the %d builds, one link each: %s"
-                 % (len(PORTFOLIO), PORTFOLIO_URL))
+    lines.append("/sites — the whole list in chat, one link each")
     if channel_url():
-        lines.append("daily looks on the channel — %s" % channel_url())
+        lines.append("daily build on the channel — %s" % channel_url())
     lines.append("")
     lines.append("<b>recruit as a team:</b> /invite gives your link — a friend"
                  " who lands on <i>any</i> bot through it still counts for you.")
@@ -605,7 +595,6 @@ def crew_buttons(current_bot=""):
     rows = []
     if channel_url():
         rows.append([InlineKeyboardButton("join the channel", url=channel_url())])
-    rows.append([InlineKeyboardButton("make your twin", url=APP_URL)])
     rows.append([InlineKeyboardButton("all %d builds" % len(PORTFOLIO),
                                       url=PORTFOLIO_URL)])
     others = [u for _, u in CREW if u and u != current_bot]
@@ -621,13 +610,15 @@ def invite_link(con, chat_id, bot_username):
     return "https://t.me/%s?start=%s" % (bot_username, code)
 
 
-def share_caption(con, chat_id):
+def share_caption(con, chat_id, bot_username=""):
     code = user_code(con, chat_id)
-    link = "%s?ref=%s" % (APP_URL, code)
-    c = ["my AI twin — made in twin studio", link,
-         "%d more builds: %s" % (len(PORTFOLIO), PORTFOLIO_URL)]
+    c = ["yules's portfolio — %d builds, one link each: %s"
+         % (len(PORTFOLIO), PORTFOLIO_URL)]
     if channel_url():
-        c.append("more looks: %s" % channel_url())
+        c.append("daily build on the channel: %s" % channel_url())
+    if bot_username:
+        c.append("more in @%s: https://t.me/%s?start=%s"
+                 % (bot_username, bot_username, code))
     return "\n".join(c)
 
 
@@ -673,53 +664,6 @@ def tg(token, method, **params):
         except Exception:
             desc = "HTTP %d" % e.code
         return False, desc
-    except Exception as e:                                   # noqa: BLE001
-        return False, "%s: %s" % (type(e).__name__, e)
-
-
-def tg_send_photo(token, chat_id, photo_path, caption=""):
-    """sendPhoto with a local file — hand-rolled multipart, stdlib only."""
-    url = "https://api.telegram.org/bot%s/sendPhoto" % token
-    b = "----coppermkt%d" % random.randint(1 << 30, 1 << 31)
-    with open(photo_path, "rb") as fh:
-        payload = fh.read()
-    mime = "image/jpeg"
-    if photo_path.lower().endswith(".png"):
-        mime = "image/png"
-    elif photo_path.lower().endswith(".webp"):
-        mime = "image/webp"
-    parts = []
-    for key, val in (
-        ("chat_id", str(chat_id)),
-        ("caption", caption),
-        ("parse_mode", "HTML"),
-    ):
-        if val:
-            parts.append(
-                ("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n"
-                 % (b, key, val)).encode()
-            )
-    parts.append(
-        ("--%s\r\nContent-Disposition: form-data; name=\"photo\";"
-         " filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
-         % (b, os.path.basename(photo_path), mime)).encode()
-    )
-    parts.append(payload)
-    parts.append(("\r\n--%s--\r\n" % b).encode())
-    body = b"".join(parts)
-    req = urllib.request.Request(
-        url, data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % b}
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            out = json.loads(resp.read().decode())
-            return out.get("ok", False), out.get("result", out)
-    except urllib.error.HTTPError as e:
-        try:
-            err = json.loads(e.read().decode())
-            return False, (err.get("description") or "HTTP %d" % e.code)[:200]
-        except Exception:
-            return False, "HTTP %d" % e.code
     except Exception as e:                                   # noqa: BLE001
         return False, "%s: %s" % (type(e).__name__, e)
 
@@ -942,9 +886,10 @@ def attach(app):
             if not chat or chat.type != "private":
                 return
             con = _db()
-            ensure_user(con, chat.id, _name(update), _uname(context))
+            me = _uname(context)
+            ensure_user(con, chat.id, _name(update), me)
             await update.message.reply_html(
-                "paste this anywhere:\n\n%s" % share_caption(con, chat.id)
+                "paste this anywhere:\n\n%s" % share_caption(con, chat.id, me)
             )
         except Exception as e:                               # noqa: BLE001
             log("share: %s" % e)
@@ -1042,10 +987,16 @@ def cmd_selftest():
     card = team_card("Honey_dripbot")
     check("card lists crew", "@Execyulesbot" in card and "@Whisper_dollbot" in card)
     check("card marks self", "(this one)" in card)
-    check("card has app link", APP_URL in card)
-    cap = share_caption(con, 101)
-    check("caption has ref link", ("%s?ref=%s" % (APP_URL, c1)) in cap)
+    check("card carries no twin-studio link", "twin-studio" not in card
+          and "twin studio" not in card.lower())
+    cap = share_caption(con, 101, "Honey_dripbot")
     check("caption names the portfolio", PORTFOLIO_URL in cap)
+    check("caption carries the bot start link",
+          ("https://t.me/Honey_dripbot?start=%s" % c1) in cap)
+    check("caption carries no twin-studio link",
+          "twin-studio" not in cap and "twin studio" not in cap.lower())
+    check("caption with no bot has no start link",
+          "?start=" not in share_caption(con, 101))
     check("portfolio has 47 sites", len(PORTFOLIO) == 47)
     check("every portfolio row is (name, https url, blurb)",
           all(isinstance(r, tuple) and len(r) == 3
@@ -1276,16 +1227,9 @@ def cmd_selftest():
     print("post send path (stubs — no network):")
     import contextlib
     import io
-    # rebind through globals(): a plain "tg_send_photo, tg, find_token = ..."
+    # rebind through globals(): a plain "tg, find_token = ..."
     # assignment would make them LOCAL for this whole function and blow up
     # the real find_token checks above with UnboundLocalError.
-    sent = {"n": 0, "chat_id": None}
-
-    def _fake_send(token, chat_id, photo_path, caption=""):
-        sent["n"] += 1
-        sent["chat_id"] = chat_id
-        return True, None
-
     def _fake_tg(token, method, **params):
         if method == "getMe":
             return True, {"username": "Honey_dripbot"}
@@ -1295,29 +1239,11 @@ def cmd_selftest():
         return "123456789:AAEselftest_fake_token"
 
     _g = globals()
-    _old = (_g["tg_send_photo"], _g["tg"], _g["find_token"])
-    _g["tg_send_photo"], _g["tg"], _g["find_token"] = _fake_send, _fake_tg, _fake_find
+    _old = (_g["tg"], _g["find_token"])
+    _g["tg"], _g["find_token"] = _fake_tg, _fake_find
     try:
-        pdir = os.path.join(root, "pics")
-        os.makedirs(pdir, exist_ok=True)
-        with open(os.path.join(pdir, "a.jpg"), "wb") as fh:
-            fh.write(b"\xff\xd8\xff\xe0stub")
-        con.execute("DELETE FROM posts")
-        con.commit()
         keep_ch = CHANNEL
         CHANNEL = "@yules"
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = cmd_pic(pdir)
-        check("cmd_pic sends @name as chat_id",
-              rc == 0 and sent["chat_id"] == "@yules" and sent["n"] == 1,
-              "rc=%r chat_id=%r n=%r" % (rc, sent["chat_id"], sent["n"]))
-        check("cmd_pic reports posted", "posted:" in buf.getvalue())
-        with contextlib.redirect_stdout(io.StringIO()):
-            rc2 = cmd_pic(pdir)
-        check("posted pic is marked seen",
-              rc2 == 0 and sent["n"] == 1, "rc=%r n=%r" % (rc2, sent["n"]))
-
         # --- site rotation on the channel: one portfolio build per tick ---
         texts = []
 
@@ -1364,9 +1290,13 @@ def cmd_selftest():
             rc = cmd_post()
         check("cmd_post no token -> rc 1", rc == 1)
         _g["find_token"] = _fake_find
+        # a Twin-Studio-style ad must not come back: the ad text names the
+        # portfolio hub and the channel, and never an app link
+        check("site ad names the portfolio hub",
+              PORTFOLIO_URL in texts[0][1] and "twin-studio" not in texts[0][1])
         CHANNEL = keep_ch
     finally:
-        _g["tg_send_photo"], _g["tg"], _g["find_token"] = _old
+        _g["tg"], _g["find_token"] = _old
 
     print("api helpers:")
     ok, err = tg("000000:fake_token_for_selftest", "getMe")
@@ -1429,19 +1359,19 @@ def cmd_polish(merge=True):
             print("%s DEAD (%s)" % (n, res))
             continue
         uname = (res or {}).get("username", "?")
-        short = "part of the copper crew — your AI twin: %s" % APP_URL
+        short = ("part of yules's copper crew — %d builds, one link each: %s"
+                 % (len(PORTFOLIO), PORTFOLIO_URL))
         if len(short) > 120:
             short = short[:117] + "..."
         feat = site_of_day(uname)
         desc_lines = [
             "part of yules's copper crew — a team of bots that works together.",
             "",
-            "make your own AI twin in a minute: %s" % APP_URL,
             "%d builds in the portfolio: %s" % (len(PORTFOLIO), PORTFOLIO_URL),
             "today's pick: %s — %s" % (feat[0], feat[1]),
         ]
         if channel_url():
-            desc_lines.append("daily looks on the channel: %s" % channel_url())
+            desc_lines.append("daily build on the channel: %s" % channel_url())
         desc_lines += ["", "type /crew to meet the team · /sites lists every build."]
         desc = "\n".join(desc_lines)
 
@@ -1543,51 +1473,6 @@ def cmd_post(bot_label=None, repeat=False):
     return 1
 
 
-def cmd_pic(folder, bot_label=None, repeat=False):
-    """post one unseen Twin Studio pic from `folder` to the channel."""
-    bad = channel_problem()
-    if bad:
-        print(bad)
-        return 2
-    if not os.path.isdir(folder):
-        print("folder not found: %s" % folder)
-        return 2
-    imgs = [os.path.join(folder, f) for f in sorted(os.listdir(folder))
-            if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))]
-    if not imgs:
-        print("no images (.jpg/.png/.webp) in %s" % folder)
-        return 2
-    con = db()
-    if repeat:
-        con.execute("DELETE FROM posts")
-        con.commit()
-    seen = {r[0] for r in con.execute("SELECT path FROM posts")}
-    fresh = [p for p in imgs if p not in seen]
-    if not fresh:
-        print("all %d image(s) already posted. add more to %s or use --repeat."
-              % (len(imgs), folder))
-        return 0
-    pick = random.choice(fresh)
-    tok, uname = _live_bot_token(bot_label)
-    if not tok:
-        print("no live bot token found — cannot post.")
-        return 1
-    caption = ("<b>twin studio</b> — your AI twin, for pics, try-ons, and fun.\n"
-               "one photo, one minute: %s" % APP_URL)
-    if uname:
-        caption += "\nvia @%s — /crew meets the whole crew." % uname
-    ok, err = tg_send_photo(tok, channel_chat_id(), pick, caption)
-    if ok:
-        con.execute("INSERT OR REPLACE INTO posts(path,ts) VALUES(?,?)",
-                    (pick, int(time.time())))
-        con.commit()
-        print("posted: %s (to %s)" % (os.path.basename(pick), channel_chat_id()))
-        return 0
-    print("post failed: %s" % err)
-    _post_error_hint(err, uname)
-    return 1
-
-
 def cmd_sites():
     for name, url, desc in PORTFOLIO:
         print("%s — %s%s" % (name, url, ("  (%s)" % desc) if desc else ""))
@@ -1612,15 +1497,9 @@ def main(argv=None):
     sub.add_parser("stats", help="user + invite counts")
     sub.add_parser("polish", help="market every bot in the Telegram directory")
     p = sub.add_parser("post", help="advertise the next portfolio site on the channel")
-    p.add_argument("folder", nargs="?", default=None,
-                   help="legacy: a folder name posts a Twin Studio pic instead")
     p.add_argument("--bot", default=None, help="poster bot label (default: any live)")
     p.add_argument("--repeat", action="store_true",
                    help="start the site tour over from the first build")
-    q = sub.add_parser("pic", help="post one unseen Twin Studio pic to the channel")
-    q.add_argument("folder")
-    q.add_argument("--bot", default=None, help="poster bot label (default: any live)")
-    q.add_argument("--repeat", action="store_true", help="forget what was posted")
     sub.add_parser("sites", help="print the whole portfolio (name + link)")
     sub.add_parser("next", help="show which site the next post will advertise")
     args = ap.parse_args(argv)
@@ -1634,11 +1513,7 @@ def main(argv=None):
     if args.cmd == "polish":
         return cmd_polish()
     if args.cmd == "post":
-        if args.folder:
-            return cmd_pic(args.folder, args.bot, args.repeat)
         return cmd_post(args.bot, args.repeat)
-    if args.cmd == "pic":
-        return cmd_pic(args.folder, args.bot, args.repeat)
     if args.cmd == "sites":
         return cmd_sites()
     if args.cmd == "next":
