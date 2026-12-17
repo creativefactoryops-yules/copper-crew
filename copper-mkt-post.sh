@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # copper-mkt-post — the channel grower. Advertises the next site in yules's
 # portfolio to the channel on a timer — one build per tick, on rotation over
-# all 47, so the channel sells the whole portfolio while you sleep.
+# all 52, so the channel sells the whole portfolio while you sleep.
 # (The poster spins up a fresh `copper_mkt.py post` each tick, so the site
 # list lives in copper_mkt.py — nothing to configure here.)
 #

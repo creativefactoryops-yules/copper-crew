@@ -7,7 +7,7 @@
 #   /team    how many people you recruited, and who they are
 #   /ranks   the crew leaderboard
 #   /share   a ready-made caption + link to paste anywhere
-#   /sites   every site in yules's portfolio, one link each (47 builds)
+#   /sites   every site in yules's portfolio, one link each (52 builds)
 #   /follow  one-tap follow button for the channel (counts toward the goal)
 #   /goal    the crew's shared follower goal + scoreboard
 #
@@ -67,7 +67,7 @@ from html import escape as html_escape
 # back to the built-in default.
 DEFAULT_CHANNEL = "@forcebuildyou"
 CHANNEL = DEFAULT_CHANNEL
-PORTFOLIO_URL = "https://yules-force-folio.netlify.app"
+PORTFOLIO_URL = "https://force-folio.netlify.app"
 
 # The shared team goal (followers). Overridable in ~/.copper/mkt.json as
 # {"goal": 2500}; a junk value silently falls back to this default.
@@ -83,14 +83,14 @@ MILESTONE_STEPS = 10       # a channel milestone every 10% of the goal
 # Every site in the portfolio — (name, url, blurb). The channel poster
 # walks this list one site per tick; /sites lists them all.
 PORTFOLIO = [
-    ('StitchDesk', 'https://stitch-desk-sage.vercel.app',
-     'AI receptionist for upholstery shops'),
-    ('AllerGerald', 'https://allergen-freebot.netlify.app',
-     'Food allergy safety AI for restaurants'),
     ('BlogForge', 'https://blog-buildyou.netlify.app',
      'Minimal blog engine — seed post: six AI models, one prompt, compared'),
     ('Content Forge v2', 'https://content-force.netlify.app',
      'Social content generator for indie builders — real save, searchable history, remix mode'),
+    ('StitchDesk', 'https://stitch-desk-sage.vercel.app',
+     'AI receptionist for upholstery shops'),
+    ('AllerGerald', 'https://allergen-freebot.netlify.app',
+     'Food allergy safety AI for restaurants'),
     ('Soul MD', 'https://soul-md.netlify.app',
      'Generates SOUL.md files'),
     ('Neural Codex Forge', 'https://neural-codex-forge.netlify.app',
@@ -177,6 +177,16 @@ PORTFOLIO = [
      'Digital footprint audit'),
     ('NOVA v2', 'https://nova-v2-phi.vercel.app',
      'AI website admin — needs server host'),
+    ('AviCheck', 'https://avivet.netlify.app',
+     'Pet bird health scan — real photo upload, guided 7-point checklist, verified avian vets'),
+    ('Stitch Voice Chat', 'https://stitch-voice-chat.vercel.app',
+     'Stitch Voice Chat with live Gemini brain, estimator and 14-day trial paywall'),
+    ('Della Effect', 'https://della-effect.vercel.app',
+     '6-week protocol — 6 canon sisters, add-a-doll, AI router'),
+    ('ExecYul Body Double', 'https://creativefactoryops-yules.github.io/mochi.adhd/',
+     'ADHD body-doubling focus companion — pomodoro timer, pixel-art room, cat Mochi'),
+    ('Frequency ./buildyou', 'https://frequency-buildyou.netlify.app',
+     'A whimsical beat lab — make whole tracks in your browser'),
 ]
 
 # Bots that get a button on the team card. usernames verified alive
@@ -1466,7 +1476,7 @@ def cmd_selftest():
           "twin-studio" not in cap and "twin studio" not in cap.lower())
     check("caption with no bot has no start link",
           "?start=" not in share_caption(con, 101))
-    check("portfolio has 47 sites", len(PORTFOLIO) == 47)
+    check("portfolio has 52 sites", len(PORTFOLIO) == 52)
     check("every portfolio row is (name, https url, blurb)",
           all(isinstance(r, tuple) and len(r) == 3
               and r[0].strip() and r[1].startswith("https://")

@@ -1,8 +1,8 @@
 # Copper Crew — the crew markets yules's portfolio + channel
 
 The **bots** (the Copper Army on your phone) sell two things and nothing
-else: **yules's portfolio** — 47 sites, listed in `PORTFOLIO` in
-`copper_mkt.py` (hub: https://yules-force-folio.netlify.app) — and the
+else: **yules's portfolio** — 52 sites, listed in `PORTFOLIO` in
+`copper_mkt.py` (hub: https://force-folio.netlify.app) — and the
 **channel** `@forcebuildyou` (https://t.me/forcebuildyou). No app link, no
 "make your twin": the bots point at the portfolio and the channel.
 
@@ -85,7 +85,7 @@ bash ~/copper-crew/copper-mkt-post.sh start 360   # unchanged — timed portfoli
 ```
 
 **3. advertise the portfolio on the channel, on a timer** — every tick posts
-the NEXT site in `PORTFOLIO` (name, blurb, link, hub link), walking all 47
+the NEXT site in `PORTFOLIO` (name, blurb, link, hub link), walking all 52
 in order and starting a fresh tour after the last one. The rotation state
 lives in the shared db (`~/.copper/growth.db`, table `ads`), so restarts
 keep their place. Default every 6h — `1440` makes it nightly. Add ONE bot as
@@ -111,7 +111,7 @@ python3 ~/copper/copper_mkt.py next     # which site the next tick advertises
 python3 ~/copper/copper_mkt.py stats    # users, invites, per-bot, + goal progress
 ```
 
-`copper-mkt-post.sh` posts portfolio site ads — one site per tick, all 47 on
+`copper-mkt-post.sh` posts portfolio site ads — one site per tick, all 52 on
 rotation. There is no photo poster any more: the pack markets the portfolio
 and the channel only.
 
@@ -172,7 +172,7 @@ and a follow counts only when Telegram's `getChatMember` confirms it.
 
 - The phone half is **verified against PTB-faithful stubs, offline**:
   `selftest` (123 checks — codes, db, referrals, cards, captions, the
-  portfolio list (47 rows, https urls, unique), the site-of-the-day pick
+  portfolio list (52 rows, https urls, unique), the site-of-the-day pick
   (rotates by day and differs per bot), `/sites` message chunks (every site
   listed, each message <= Telegram's 4096 cap), token reads from real
   `.env`/`token.txt` fixtures on disk, a full drive of the /start deep-link
@@ -190,7 +190,7 @@ and a follow counts only when Telegram's `getChatMember` confirms it.
   channel spelling, the built-in default channel + a placeholder `mkt.json`
   falling back to it while a real one overrides it, that the card/caption
   carry no twin-studio link, and a stubbed drive of the poster: `cmd_post`
-  walks all 47 sites in order, wraps into a new tour, honours `--repeat`,
+  walks all 52 sites in order, wraps into a new tour, honours `--repeat`,
   and refuses cleanly with no live token) runs green anywhere — including
   with a real `~/.copper/mkt.json` present (channel set or not); the patcher was
   verified against fixture bots (patch, idempotent re-run, revert,
