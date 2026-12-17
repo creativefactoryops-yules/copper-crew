@@ -8,6 +8,15 @@
 #   /ranks   the crew leaderboard
 #   /share   a ready-made caption + link to paste anywhere
 #   /sites   every site in yules's portfolio, one link each (47 builds)
+#   /follow  one-tap follow button for the channel (counts toward the goal)
+#   /goal    the crew's shared follower goal + scoreboard
+#
+# The crew relay: a new user's first /start on ANY crew bot sends one
+# compact "the rest of the crew" card whose buttons are ?start=crew_<code>
+# links to the sibling bots — so joining one bot puts them one tap from all
+# of them. Channel follows are verified with getChatMember, counted toward
+# one shared goal (default 1000, ~/.copper/mkt.json {"goal": N}), and a
+# short milestone line goes to the channel at every 10% of the goal.
 #
 # The channel poster (`post`) walks the PORTFOLIO list one site at a time —
 # one ad per tick, wrapping into a fresh tour after the last build.
@@ -29,7 +38,7 @@
 #                                          directory (descriptions + commands)
 #   python3 copper_mkt.py post              advertise the next portfolio site
 #   python3 copper_mkt.py sites | next      print the portfolio / next ad
-#   python3 copper_mkt.py stats             user + invite counts
+#   python3 copper_mkt.py stats             user + invite counts + goal progress
 #
 # In a bot (python-telegram-bot v20+, async):
 #   import copper_mkt
@@ -59,6 +68,17 @@ from html import escape as html_escape
 DEFAULT_CHANNEL = "@forcebuildyou"
 CHANNEL = DEFAULT_CHANNEL
 PORTFOLIO_URL = "https://yules-force-folio.netlify.app"
+
+# The shared team goal (followers). Overridable in ~/.copper/mkt.json as
+# {"goal": 2500}; a junk value silently falls back to this default.
+DEFAULT_GOAL = 1000
+GOAL = DEFAULT_GOAL
+
+# The relay card goes out a few seconds after a new user's first /start
+# (off the event loop, never via JobQueue).
+RELAY_DELAY = 3
+CREW_PAYLOAD_PREFIX = "crew_"
+MILESTONE_STEPS = 10       # a channel milestone every 10% of the goal
 
 # Every site in the portfolio — (name, url, blurb). The channel poster
 # walks this list one site per tick; /sites lists them all.
@@ -200,23 +220,46 @@ MKT_COMMANDS = [           # (command, description) merged into every bot
     ("ranks", "crew leaderboard"),
     ("share", "a caption + link to paste anywhere"),
     ("sites", "every site yules built — one link each"),
+    ("follow", "follow the channel — one tap, counts toward the crew goal"),
+    ("goal", "the crew's shared follower goal + scoreboard"),
 ]
 
 # ---------------------------------------------------------------- config io --
+def _parse_goal(v):
+    """a positive whole number or None (junk falls back to the default)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if v > 0 else None
+    if isinstance(v, float):
+        return int(v) if v.is_integer() and v > 0 else None
+    if isinstance(v, str):
+        s = v.strip()
+        if s.isdigit() and int(s) > 0:
+            return int(s)
+    return None
+
+
 def _load_overrides():
-    """merge ~/.copper/mkt.json over the constants (channel).
+    """merge ~/.copper/mkt.json over the constants (channel + goal).
 
     An empty or placeholder channel in mkt.json is IGNORED so it falls back
     to DEFAULT_CHANNEL — the old "@YOUR-REAL-CHANNEL" paste must not unset
-    the built-in channel."""
-    global CHANNEL
+    the built-in channel. A junk goal silently falls back to DEFAULT_GOAL."""
+    global CHANNEL, GOAL
+    GOAL = DEFAULT_GOAL
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
             cfg = json.load(fh)
+        if not isinstance(cfg, dict):
+            return
         if isinstance(cfg.get("channel"), str):
             ch = cfg["channel"].strip()
             if ch and not channel_is_placeholder(ch):
                 CHANNEL = ch
+        g = _parse_goal(cfg.get("goal"))
+        if g:
+            GOAL = g
     except (OSError, ValueError):
         pass
 
@@ -368,7 +411,10 @@ CREATE TABLE IF NOT EXISTS users (
   first_bot   TEXT DEFAULT '',
   started     TEXT DEFAULT '',
   recruited_by INTEGER,
-  ts          INTEGER
+  ts          INTEGER,
+  followed    INTEGER DEFAULT 0,
+  followed_ts INTEGER DEFAULT 0,
+  relay_sent  INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS invites (
   recruiter INTEGER, new_user INTEGER, bot TEXT, ts INTEGER,
@@ -377,7 +423,30 @@ CREATE TABLE IF NOT EXISTS invites (
 CREATE TABLE IF NOT EXISTS ads (
   idx INTEGER PRIMARY KEY, ts INTEGER
 );
+CREATE TABLE IF NOT EXISTS crew_members (
+  chat_id INTEGER PRIMARY KEY, via TEXT DEFAULT '', by INTEGER, ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS milestones (
+  key TEXT PRIMARY KEY, goal INTEGER, n INTEGER, ts INTEGER
+);
 """
+
+
+def _ensure_columns(con):
+    """add the relay/follow columns to a db created by an older version."""
+    try:
+        cols = {r[1] for r in con.execute("PRAGMA table_info(users)")}
+        for col, ddl in (("followed", "INTEGER DEFAULT 0"),
+                         ("followed_ts", "INTEGER DEFAULT 0"),
+                         ("relay_sent", "INTEGER DEFAULT 0")):
+            if col not in cols:
+                try:
+                    con.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
+                except sqlite3.OperationalError:
+                    pass
+        con.commit()
+    except sqlite3.Error:
+        pass
 
 
 def db(path=None):
@@ -386,6 +455,7 @@ def db(path=None):
     con = sqlite3.connect(p, timeout=20)
     con.execute("PRAGMA busy_timeout=20000")
     con.executescript(_SCHEMA)
+    _ensure_columns(con)
     return con
 
 
@@ -490,6 +560,276 @@ def leaderboard(con, n=10):
         (n,),
     ).fetchall()
 
+# ------------------------------------------------------- crew / goal / follow --
+def mark_crew_member(con, chat_id, via="", by=None):
+    """a user who arrived through a crew_ link (or any crew bot). Idempotent."""
+    try:
+        con.execute(
+            "INSERT OR IGNORE INTO crew_members(chat_id, via, by, ts)"
+            " VALUES(?,?,?,?)",
+            (int(chat_id), via or "", by if by is not None else int(chat_id),
+             int(time.time())),
+        )
+        con.commit()
+        return True
+    except sqlite3.Error:
+        return False
+
+
+def is_crew_member(con, chat_id):
+    return con.execute(
+        "SELECT 1 FROM crew_members WHERE chat_id=?", (int(chat_id),)
+    ).fetchone() is not None
+
+
+def mark_followed(con, chat_id, followed=True):
+    """store followed=1/0. -> True if this call was the one that flipped
+    it 0 -> 1 (so the caller can count/ping milestones once)."""
+    cid = int(chat_id)
+    was = con.execute(
+        "SELECT followed FROM users WHERE chat_id=?", (cid,)
+    ).fetchone()
+    was = int(was[0] or 0) if was else 0
+    val = 1 if followed else 0
+    if was == val:
+        return False
+    con.execute(
+        "UPDATE users SET followed=?, followed_ts=? WHERE chat_id=?",
+        (val, int(time.time()) if val else 0, cid),
+    )
+    con.commit()
+    return val == 1
+
+
+def goal_of(con=None):
+    """the shared team goal (GOAL global, from mkt.json or the default)."""
+    return GOAL if GOAL and GOAL > 0 else DEFAULT_GOAL
+
+
+def goal_counts(con):
+    """-> (progress, followed, crew_members, per_bot, top_recruiters).
+
+    progress = confirmed channel followers (followed=1 via getChatMember)
+    where available, otherwise crew members = distinct users seen across
+    >= 2 crew bots (measurable from the db alone)."""
+    followed = con.execute(
+        "SELECT COUNT(*) FROM users WHERE followed=1"
+    ).fetchone()[0]
+    rows = con.execute(
+        "SELECT chat_id, started FROM users"
+    ).fetchall()
+    per_bot = {}
+    multi = 0
+    for _cid, started in rows:
+        bots = [b for b in (started or "").split(",") if b]
+        if len(set(bots)) >= 2:
+            multi += 1
+        for b in set(bots):
+            per_bot[b] = per_bot.get(b, 0) + 1
+    progress = followed if followed > 0 else multi
+    return progress, followed, multi, per_bot, leaderboard(con, 5)
+
+
+def goal_line(con=None):
+    """one compact line for /crew + stats: crew goal: 412/1000 followers — 41%"""
+    if con is None:
+        con = db()
+    g = goal_of(con)
+    progress, followed, _multi, _per, _top = goal_counts(con)
+    pct = min(100, int(progress * 100 / g)) if g else 0
+    return ("crew goal: %d/%d followers — %d%%" % (progress, g, pct))
+
+
+def goal_card(con, current_bot=""):
+    """the /goal message: goal line + per-bot contribution + top recruiters."""
+    g = goal_of(con)
+    progress, followed, _multi, per_bot, top = goal_counts(con)
+    pct = min(100, int(progress * 100 / g)) if g else 0
+    lines = ["<b>%s</b>" % ("crew goal: %d/%d followers — %d%%"
+                            % (progress, g, pct))]
+    lines.append("")
+    lines.append("<b>per bot</b>")
+    seen = set()
+    for label, uname in CREW:
+        if not uname:
+            continue
+        n = per_bot.get(uname, 0)
+        lines.append("• @%s — <b>%d</b>%s" % (uname, n,
+                                               " (this one)" if uname == current_bot else ""))
+        seen.add(uname)
+    if per_bot:
+        for b, n in sorted(per_bot.items(), key=lambda kv: -kv[1]):
+            if b and b not in seen:
+                lines.append("• @%s — <b>%d</b>" % (b, n))
+    lines.append("")
+    if top:
+        lines.append("<b>top recruiters</b>")
+        for i, (_cid, nm, c) in enumerate(top):
+            lines.append("%d. %s — <b>%d</b>" % (i + 1, html_escape(nm or "someone"), c))
+    else:
+        lines.append("top recruiters: nobody yet — /invite gives your link.")
+    lines.append("")
+    if followed:
+        lines.append("counted: %d confirmed channel follower(s)" % followed)
+    else:
+        lines.append("counted: crew members — users seen in 2+ crew bots"
+                     " (channel follows confirm with /follow).")
+    lines.append("/follow — follow the channel, one tap.")
+    return "\n".join(lines)
+
+
+def relay_message():
+    """the compact 'rest of the crew' card text (HTML)."""
+    return ("<b>the rest of the copper crew</b> — one tap to meet each bot.\n"
+            "the same portfolio and channel live in every one of them.")
+
+
+def relay_buttons(current_bot, code):
+    """inline keyboard rows for the relay card: one URL button per sibling
+    bot, each https://t.me/<sibling>?start=crew_<code>, plus a follow button
+    for the channel. skips the current bot and any empty username."""
+    rows = []
+    sibs = [(label, u) for label, u in CREW
+            if u and u != current_bot and u.strip()]
+    for label, uname in sibs:
+        rows.append([{"text": "%s · @%s" % (label, uname),
+                      "url": "https://t.me/%s?start=%s%s"
+                      % (uname, CREW_PAYLOAD_PREFIX, code)}])
+    url = channel_url()
+    if url:
+        rows.append([{"text": "follow the channel", "url": url}])
+    return rows
+
+
+def relay_keyboard_json(current_bot, code):
+    return json.dumps({"inline_keyboard": relay_buttons(current_bot, code)})
+
+
+def follow_url():
+    """the channel link for /follow, or the portfolio link when the
+    channel is unset / placeholder."""
+    return channel_url() or PORTFOLIO_URL
+
+
+def follow_message():
+    """the /follow text + the URL it points at (HTML)."""
+    url = channel_url()
+    if url:
+        return ("follow the channel — one tap: %s\n"
+                "once you are in, /follow again confirms it toward the crew"
+                " goal." % html_escape(url, quote=False), url)
+    return ("the channel is not set yet — here is the portfolio instead: %s"
+            "\nnew builds land on the channel as soon as it is set."
+            % html_escape(PORTFOLIO_URL, quote=False), PORTFOLIO_URL)
+
+
+def check_follow(con, chat_id, token, channel=None):
+    """verify channel membership with getChatMember. counts ONLY when the
+    API reports member/administrator/creator; any failure degrades silently
+    (never an error shown to the user). -> 'counted' | 'already' | 'no'."""
+    try:
+        chat = channel or channel_chat_id()
+        if not token or not chat:
+            return "no"
+        ok, res = tg(token, "getChatMember", chat_id=chat,
+                     user_id=int(chat_id))
+        if not ok or not isinstance(res, dict):
+            return "no"
+        status = (res.get("status") or "").lower()
+        if status not in ("member", "administrator", "creator"):
+            return "no"
+        newly = mark_followed(con, chat_id, True)
+        return "counted" if newly else "already"
+    except Exception as e:                                   # noqa: BLE001
+        log("check_follow: %s" % e)
+        return "no"
+
+
+def milestone_thresholds(goal):
+    """every 10% of the goal: [(n, threshold)] for n = 1..10."""
+    return [(n, int(goal) * n // MILESTONE_STEPS)
+            for n in range(1, MILESTONE_STEPS + 1)]
+
+
+def milestone_key(goal, n):
+    return "%d:%d" % (int(goal), int(n))
+
+
+def pending_milestones(con, progress=None):
+    """[(key, n, threshold)] reached but not yet posted."""
+    g = goal_of(con)
+    if progress is None:
+        progress = goal_counts(con)[0]
+    done = {r[0] for r in con.execute("SELECT key FROM milestones")}
+    out = []
+    for n, thr in milestone_thresholds(g):
+        if thr <= 0 or int(progress) < thr:
+            continue
+        key = milestone_key(g, n)
+        if key not in done:
+            out.append((key, n, thr))
+    return out
+
+
+def milestone_text(goal, n, progress=None):
+    pct = int(n * 100 / MILESTONE_STEPS)
+    tail = (" — %d/%d followers" % (int(progress), int(goal))
+            if progress is not None else "")
+    return ("crew goal: %d%% there%s. every tap on /follow counts."
+            % (pct, tail))
+
+
+def check_milestones(con, token, progress=None):
+    """post one short line to the channel per newly reached 10% milestone.
+    stores each in the db so it never fires twice. -> [n, ...] posted."""
+    posted = []
+    try:
+        if not token or not channel_chat_id():
+            return posted
+        g = goal_of(con)
+        if progress is None:
+            progress = goal_counts(con)[0]
+        for key, n, _thr in pending_milestones(con, progress):
+            ok, _ = tg(token, "sendMessage", chat_id=channel_chat_id(),
+                       text=milestone_text(g, n, progress), parse_mode="HTML")
+            if not ok:
+                break
+            con.execute(
+                "INSERT OR IGNORE INTO milestones(key, goal, n, ts)"
+                " VALUES(?,?,?,?)",
+                (key, g, n, int(time.time())),
+            )
+            con.commit()
+            posted.append(n)
+    except Exception as e:                                   # noqa: BLE001
+        log("milestones: %s" % e)
+    return posted
+
+
+def relay_already_sent(con, chat_id):
+    try:
+        row = con.execute(
+            "SELECT relay_sent FROM users WHERE chat_id=?", (int(chat_id),)
+        ).fetchone()
+        return bool(row and row[0])
+    except sqlite3.Error:
+        return False
+
+
+def claim_relay(con, chat_id):
+    """atomically mark the one-time relay as sent. -> True only for the
+    caller that flipped it (so two /start handlers cannot both send)."""
+    try:
+        cur = con.execute(
+            "UPDATE users SET relay_sent=1 WHERE chat_id=? AND"
+            " COALESCE(relay_sent,0)=0", (int(chat_id),)
+        )
+        con.commit()
+        return cur.rowcount == 1
+    except sqlite3.Error:
+        return False
+
+
 # -------------------------------------------------------------------- text ---
 def crew_line():
     alive = ", ".join("@" + u for _, u in CREW)
@@ -578,6 +918,10 @@ def team_card(current_bot=""):
     lines.append("today's build: <b>%s</b> — %s"
                  % (html_escape(feat[0]), html_escape(feat[1])))
     lines.append("/sites — the whole list in chat, one link each")
+    try:
+        lines.append("<b>%s</b>" % html_escape(goal_line(None), quote=False))
+    except Exception:                                         # noqa: BLE001
+        pass
     if channel_url():
         lines.append("daily build on the channel — %s" % channel_url())
     lines.append("")
@@ -693,10 +1037,11 @@ def find_token(rel_dir):
 def attach(app):
     """wire the marketing handlers onto a python-telegram-bot v20 app.
 
-    Adds /crew /invite /team /ranks /share /sites (group 0) and a /start
-    deep-link catcher (group -1, so it runs BEFORE the bot's own
-    /start handler without replacing it). Returns True on success.
-    Never raises: a marketing layer must not kill a bot.
+    Adds /crew /invite /team /ranks /share /sites /follow /goal (group 0)
+    and a /start deep-link catcher (group -1, so it runs BEFORE the bot's own
+    /start handler without replacing it; it also handles the silent crew_
+    relay payload and sends the one-time relay card off-loop). Returns True
+    on success. Never raises: a marketing layer must not kill a bot.
     """
     try:
         from telegram.ext import CommandHandler  # noqa
@@ -747,13 +1092,28 @@ def attach(app):
                 return
             args = list(context.args or [])
             code = args[0] if args else ""
-            cid = ref_decode(code)
-            if cid is None:
-                return                       # plain /start: the bot's own
-                                                  # handler owns that reply
             me = _uname(context)
             con = _db()
             name = _name(update)
+            # ---- crew relay payload: crew_<code> — silent (the sibling
+            # bot's own greeting covers it), marks the user as a crew member,
+            # creates no referral and no "welcome back" reply.
+            if code.startswith(CREW_PAYLOAD_PREFIX):
+                raw = code[len(CREW_PAYLOAD_PREFIX):]
+                owner = ref_decode(raw)
+                if owner is None:
+                    return               # junk crew_ payload: stay silent
+                ensure_user(con, chat.id, name, me)
+                mark_crew_member(con, chat.id, via=me, by=owner)
+                return
+            cid = ref_decode(code)
+            if cid is None:
+                # a plain /start on a crew bot: record the sight (the relay
+                # card needs a user row + the once-only flag) and stay
+                # silent — the bot's own handler owns the reply.
+                ensure_user(con, chat.id, name, me)
+                _maybe_relay(con, chat.id, me, _token(context))
+                return
             rid, rname, counted = record_invite(con, chat.id, name, code, me)
             if counted and rid:
                 await context.bot.send_message(
@@ -768,8 +1128,62 @@ def attach(app):
                     chat.id, "welcome back — /crew meets the whole team.",
                     parse_mode="HTML",
                 )
+            if not relay_already_sent(con, chat.id):
+                _maybe_relay(con, chat.id, me, _token(context))
         except Exception as e:                               # noqa: BLE001
             log("on_start_ref: %s" % e)
+
+    def _maybe_relay(con, chat_id, current_bot, token):
+        """send the one-time 'rest of the crew' card a few seconds after a
+        new user's first /start — off the event loop, no JobQueue."""
+        try:
+            if not token:
+                return
+            if relay_already_sent(con, chat_id):
+                return
+            if not claim_relay(con, chat_id):
+                return
+            code = user_code(con, chat_id)
+            text = relay_message()
+            markup = relay_keyboard_json(current_bot, code)
+            asyncio.get_running_loop().run_in_executor(
+                None, _relay_send, chat_id, text, markup, token
+            )
+        except Exception as e:                               # noqa: BLE001
+            log("relay dispatch: %s" % e)
+
+    def _relay_send(chat_id, text, markup, token):
+        """worker thread: sleep RELAY_DELAY, then the raw Bot-API send."""
+        try:
+            if RELAY_DELAY > 0:
+                time.sleep(RELAY_DELAY)
+            ok, err = tg(token, "sendMessage", chat_id=int(chat_id),
+                         text=text, parse_mode="HTML",
+                         reply_markup=markup)
+            if not ok:
+                log("relay send: %s" % err)
+        except Exception as e:                               # noqa: BLE001
+            log("relay send: %s" % e)
+
+    def _follow_later(chat_id, token):
+        """verify membership off the event loop after /follow."""
+        try:
+            if not token:
+                return
+            asyncio.get_running_loop().run_in_executor(
+                None, _confirm_follow, chat_id, token
+            )
+        except Exception as e:                               # noqa: BLE001
+            log("follow dispatch: %s" % e)
+
+    def _confirm_follow(chat_id, token):
+        try:
+            con = _db()
+            res = check_follow(con, chat_id, token)
+            if res == "counted":
+                check_milestones(con, token)
+        except Exception as e:                               # noqa: BLE001
+            log("follow check: %s" % e)
 
     def _thank_later(rid, new_name, via_bot, via_token):
         """dispatch the thank-you off the event loop — urllib blocks."""
@@ -905,12 +1319,65 @@ def attach(app):
         except Exception as e:                               # noqa: BLE001
             log("sites: %s" % e)
 
+    async def on_follow(update, context):
+        try:
+            chat = update.effective_chat
+            if not chat or chat.type != "private":
+                return
+            con = _db()
+            me = _uname(context)
+            ensure_user(con, chat.id, _name(update), me)
+            text, url = follow_message()
+            btn = "follow the channel" if channel_url() else "open the portfolio"
+            kb = _follow_kb(btn, url)
+            sent = False
+            if kb is not None:
+                try:
+                    await update.message.reply_html(text, reply_markup=kb)
+                    sent = True
+                except TypeError:
+                    sent = False
+            if not sent:
+                # PTB objects unavailable (or a bare stub): raw Bot-API send
+                # with the inline_keyboard JSON markup, same as the relay.
+                token = _token(context)
+                markup = json.dumps({"inline_keyboard": [
+                    [{"text": btn, "url": url}]]})
+                ok = False
+                if token:
+                    ok, _ = tg(token, "sendMessage", chat_id=chat.id,
+                               text=text, parse_mode="HTML",
+                               reply_markup=markup)
+                if not ok:
+                    await update.message.reply_html(text)
+            _follow_later(chat.id, _token(context))
+        except Exception as e:                               # noqa: BLE001
+            log("follow: %s" % e)
+
+    def _follow_kb(btn, url):
+        try:
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup  # noqa
+            return InlineKeyboardMarkup([[InlineKeyboardButton(btn, url=url)]])
+        except Exception:                                     # noqa: BLE001
+            return None
+
+    async def on_goal(update, context):
+        try:
+            chat = update.effective_chat
+            if not chat or chat.type != "private":
+                return
+            con = _db()
+            ensure_user(con, chat.id, _name(update), _uname(context))
+            await update.message.reply_html(goal_card(con, _uname(context)))
+        except Exception as e:                               # noqa: BLE001
+            log("goal: %s" % e)
+
     try:
         app.add_handler(CommandHandler("start", on_start_ref), group=-1)
         for name, cb in (
             ("crew", on_crew), ("invite", on_invite), ("team", on_team),
             ("ranks", on_ranks), ("share", on_share),
-            ("sites", on_sites),
+            ("sites", on_sites), ("follow", on_follow), ("goal", on_goal),
         ):
             app.add_handler(CommandHandler(name, cb))
         log("attach: ok — handlers registered (identity resolves per update)")
@@ -922,8 +1389,10 @@ def attach(app):
 # ------------------------------------------------------------------- CLI ----
 def cmd_selftest():
     """offline test suite. exit 0 iff every check passes."""
+    import contextlib
+    import io
     import tempfile
-    global DB_PATH, CHANNEL, CONFIG_PATH
+    global DB_PATH, CHANNEL, CONFIG_PATH, GOAL, RELAY_DELAY
     failures = []
 
     def check(name, cond, detail=""):
@@ -1155,6 +1624,22 @@ def cmd_selftest():
 
     fb = FakeBot("Whisper_dollbot")
 
+    # keep the whole stub drive strictly offline: no real tg() call, no
+    # RELAY_DELAY sleep in the background thread.
+    _g = globals()
+    _old_tg_offline = _g["tg"]
+    _old_delay_offline = RELAY_DELAY
+    _offline_sends = []
+
+    def _tg_offline(token, method, **params):
+        if method == "sendMessage":
+            _offline_sends.append(params)
+            return True, {"message_id": len(_offline_sends)}
+        return True, {}
+
+    _g["tg"] = _tg_offline
+    RELAY_DELAY = 0
+
     def mk_update(chat_id, first_name, chat_type="private", args=None):
         u = NS()
         u.message = NS()
@@ -1188,6 +1673,367 @@ def cmd_selftest():
     upd, ctx = mk_update(9004, "Group", chat_type="group", args=[c901])
     asyncio.run(start_cb(upd, ctx))
     check("group-chat /start stays silent", not fb.sent)
+
+    # ------------------------------------------------------------------
+    print("crew relay + follow funnel (PTB-faithful stubs):")
+    handlers_map = {h.command: h.callback for _grp, h in stub.handlers}
+    follow_cb = handlers_map.get("follow")
+    goal_cb = handlers_map.get("goal")
+    check("follow + goal handlers registered",
+          follow_cb is not None and goal_cb is not None)
+    cmd_names = [c for c, _d in MKT_COMMANDS]
+    check("MKT_COMMANDS carry follow + goal",
+          "follow" in cmd_names and "goal" in cmd_names)
+
+    keep_ch2 = CHANNEL
+    CHANNEL = "@yules"
+    sibs = [u for _, u in CREW if u and u.strip() and u != "Whisper_dollbot"]
+    rb = relay_buttons("Whisper_dollbot", c1)
+    check("relay card: one button per sibling (+ follow)",
+          len(rb) == len(sibs) + 1, "%d vs %d" % (len(rb), len(sibs) + 1))
+    rurls = [b["url"] for row in rb for b in row]
+    check("relay card: every sibling URL carries crew_<code>",
+          all(("https://t.me/%s?start=crew_%s" % (s, c1)) in rurls
+              for s in sibs))
+    check("relay card: no self button",
+          all("Whisper_dollbot" not in u for u in rurls))
+    check("relay card: follow-the-channel button",
+          "https://t.me/yules" in rurls
+          and any(b["text"] == "follow the channel"
+                  for row in rb for b in row))
+    check("relay card: skips empty usernames",
+          (lambda: (CREW.append(("Ghost", "")),
+                    all("Ghost" not in json.dumps(r) for r in
+                        relay_buttons("Whisper_dollbot", c1)),
+                    CREW.pop())[1])())
+    rjson = json.loads(relay_keyboard_json("Whisper_dollbot", c1))
+    check("relay keyboard JSON: inline_keyboard shape",
+          "inline_keyboard" in rjson
+          and len(rjson["inline_keyboard"]) == len(rb))
+
+    # --- stub tg for the handlers (raw Bot-API sends + getChatMember) ---
+    relay_sends = []
+    follow_calls = []
+    member_status = {9101: "member", 9102: "administrator",
+                     9103: "creator", 9104: "left", 9105: "restricted"}
+
+    def _tg_relay(token, method, **params):
+        if method == "sendMessage":
+            relay_sends.append(params)
+            return True, {"message_id": len(relay_sends)}
+        if method == "getChatMember":
+            follow_calls.append(params)
+            st = member_status.get(int(params.get("user_id") or 0))
+            if st is None:
+                return False, "Bad Request: chat not found"
+            return True, {"status": st, "user": {"id": params.get("user_id")}}
+        if method == "getMe":
+            return True, {"username": "Whisper_dollbot"}
+        return True, {}
+
+    _g = globals()
+    _g["tg"] = _tg_relay
+    old_delay = RELAY_DELAY
+    RELAY_DELAY = 0
+    reply_log = []
+
+    def mk_upd2(chat_id, first_name, args=None, chat_type="private"):
+        u, c = mk_update(chat_id, first_name, chat_type=chat_type, args=args)
+
+        async def _rh(text, reply_markup=None, **kw):
+            reply_log.append((chat_id, text, reply_markup))
+        u.message.reply_html = _rh
+        return u, c
+
+    try:
+        # a new private user's FIRST /start on Whisper: silent from the bot's
+        # own handler, then the relay card goes out via raw tg() off-loop
+        fb.sent = []
+        relay_sends.clear()
+        u1, k1 = mk_upd2(9100, "Newbie", args=[])
+        asyncio.run(start_cb(u1, k1))
+        time.sleep(0.4)
+        check("first plain /start stays silent (relay is separate)",
+              not fb.sent)
+        rel = [p for p in relay_sends if p.get("reply_markup")]
+        check("relay card sent after first /start",
+              len(rel) == 1 and int(rel[0].get("chat_id")) == 9100
+              and rel[0].get("parse_mode") == "HTML")
+        code9100 = con.execute(
+            "SELECT code FROM users WHERE chat_id=9100").fetchone()[0]
+        rm = json.loads(rel[0]["reply_markup"]) if rel else {"inline_keyboard": []}
+        rms = [b["url"] for row in rm["inline_keyboard"] for b in row]
+        check("relay markup: every sibling URL uses that user's own code",
+              sum(1 for x in rms if "?start=crew_%s" % code9100 in x)
+              == len(sibs))
+        check("relay markup: no self button, no raw t.me self link",
+              all("Whisper_dollbot" not in x for x in rms))
+        relay_sends.clear()
+        u1b, k1b = mk_upd2(9100, "Newbie", args=[])
+        asyncio.run(start_cb(u1b, k1b))
+        time.sleep(0.4)
+        check("relay sent only once per user ever",
+              not relay_sends
+              and con.execute("SELECT relay_sent FROM users WHERE chat_id=9100"
+                              ).fetchone()[0] == 1)
+
+        # crew_<code> payload from a sibling bot: silent, marks crew member,
+        # creates NO referral
+        fb.sent = []
+        reply_log.clear()
+        relay_sends.clear()
+        u2, k2 = mk_upd2(9200, "Crewly", args=["crew_%s" % c1])
+        asyncio.run(start_cb(u2, k2))
+        time.sleep(0.4)
+        check("crew_ payload: silent (no welcome-back reply)",
+              not fb.sent and not reply_log and not relay_sends)
+        check("crew_ payload: marks crew member", is_crew_member(con, 9200))
+        row9200 = con.execute(
+            "SELECT via, by FROM crew_members WHERE chat_id=9200").fetchone()
+        check("crew_ payload: records via bot + code owner",
+              row9200 == ("Whisper_dollbot", 101), "%r" % (row9200,))
+        check("crew_ payload: creates no referral",
+              con.execute("SELECT COUNT(*) FROM invites WHERE new_user=9200"
+                          ).fetchone()[0] == 0
+              and team_stats(con, 101)[0] == 2)
+        u2b, k2b = mk_upd2(9201, "Junk", args=["crew_notacode"])
+        asyncio.run(start_cb(u2b, k2b))
+        check("junk crew_ payload: silent, no crew row",
+              not fb.sent and not is_crew_member(con, 9201))
+        # a plain referral payload still credits exactly as before
+        fb.sent = []
+        u2c, k2c = mk_upd2(9202, "Referred", args=[c1])
+        asyncio.run(start_cb(u2c, k2c))
+        time.sleep(0.4)
+        check("plain code payload still credits the referrer",
+              bool(fb.sent) and "joined the crew" in fb.sent[0][1]
+              and con.execute("SELECT COUNT(*) FROM invites WHERE new_user=9202"
+                              ).fetchone()[0] == 1)
+
+        # ---- /follow ----
+        relay_sends.clear()
+        reply_log.clear()
+        u3, k3 = mk_upd2(9101, "Fan", args=[])
+        asyncio.run(follow_cb(u3, k3))
+        time.sleep(0.5)
+        fmsg = [p for p in relay_sends if p.get("reply_markup")]
+        fbtn = (json.loads(fmsg[0]["reply_markup"])["inline_keyboard"][0][0]
+                if fmsg else {})
+        check("/follow replies with a one-tap channel button",
+              len(fmsg) == 1 and fbtn.get("url") == "https://t.me/yules"
+              and fbtn.get("text") == "follow the channel")
+        check("/follow text names the channel",
+              "https://t.me/yules" in fmsg[0]["text"] if fmsg else False)
+        check("getChatMember member -> followed=1",
+              con.execute("SELECT followed FROM users WHERE chat_id=9101"
+                          ).fetchone()[0] == 1 and follow_calls)
+        for uid, st in ((9102, "administrator"), (9103, "creator"),
+                        (9104, "left"), (9105, "restricted")):
+            uu, kk = mk_upd2(uid, "Fan", args=[])
+            asyncio.run(follow_cb(uu, kk))
+        time.sleep(0.6)
+        check("administrator + creator count as followed",
+              all(con.execute("SELECT followed FROM users WHERE chat_id=?",
+                              (x,)).fetchone()[0] == 1 for x in (9102, 9103)))
+        check("left / restricted are not counted",
+              all(con.execute("SELECT followed FROM users WHERE chat_id=?",
+                              (x,)).fetchone()[0] == 0 for x in (9104, 9105)))
+        check("failed getChatMember degrades silently (no error reply)",
+              not reply_log
+              and all("error" not in (p.get("text") or "").lower()
+                      for p in relay_sends))
+
+        # /follow with the channel unset / placeholder -> portfolio fallback
+        CHANNEL = "@yourchannel"
+        ftext, furl = follow_message()
+        check("/follow placeholder -> portfolio fallback",
+              furl == PORTFOLIO_URL and PORTFOLIO_URL in ftext)
+        relay_sends.clear()
+        u6, k6 = mk_upd2(9106, "NoChan", args=[])
+        asyncio.run(follow_cb(u6, k6))
+        time.sleep(0.4)
+        fm2 = [p for p in relay_sends if p.get("reply_markup")]
+        b6 = (json.loads(fm2[0]["reply_markup"])["inline_keyboard"][0][0]
+              if fm2 else {})
+        check("/follow unset sends the portfolio button",
+              b6.get("url") == PORTFOLIO_URL)
+        CHANNEL = "@yules"
+
+        # direct check_follow failure path
+        def _tg_down(token, method, **params):
+            return False, "Bad Request: chat not found"
+        _g["tg"] = _tg_down
+        res_down = check_follow(con, 9101, "tok")
+        check("check_follow API failure -> no error, no count",
+              res_down in ("no", "already"))
+        _g["tg"] = _tg_relay
+
+        # ---------------- team goal + scoreboard ----------------
+        print("team goal + scoreboard:")
+        old_goal = GOAL
+        GOAL = DEFAULT_GOAL
+        keep_cfg2 = CONFIG_PATH
+        keep_ch3 = CHANNEL
+        gcfg = os.path.join(tmp, "goal.json")
+        try:
+            CONFIG_PATH = gcfg
+            ok_junk = True
+            for junk in ('"abc"', "-5", "0", "null", "true", '"1000x"',
+                         "[1]", "{}"):
+                with open(gcfg, "w", encoding="utf-8") as fh:
+                    fh.write('{"goal": %s}' % junk)
+                GOAL = 12345
+                _load_overrides()
+                if GOAL != DEFAULT_GOAL:
+                    ok_junk = False
+                    break
+            check("junk goal in mkt.json -> default 1000", ok_junk,
+                  "GOAL=%r" % GOAL)
+            with open(gcfg, "w", encoding="utf-8") as fh:
+                json.dump({"goal": 2500, "channel": "@yules"}, fh)
+            GOAL = DEFAULT_GOAL
+            _load_overrides()
+            check("real mkt.json goal overrides default", GOAL == 2500)
+            with open(gcfg, "w", encoding="utf-8") as fh:
+                json.dump({"goal": "3000"}, fh)
+            GOAL = DEFAULT_GOAL
+            _load_overrides()
+            check("numeric-string goal accepted", GOAL == 3000)
+        finally:
+            CONFIG_PATH = keep_cfg2
+            CHANNEL = keep_ch3
+            GOAL = old_goal
+
+        p2 = os.path.join(tmp, "g2.db")
+        con2 = db(p2)
+        GOAL = 1000
+        ensure_user(con2, 8101, "m1", "Execyulesbot")
+        ensure_user(con2, 8101, "", "Honey_dripbot")
+        ensure_user(con2, 8102, "m2", "Execyulesbot")
+        ensure_user(con2, 8102, "", "Whisper_dollbot")
+        ensure_user(con2, 8103, "m3", "Honey_dripbot")
+        ensure_user(con2, 8103, "", "Stheno_witchbot")
+        ensure_user(con2, 8104, "solo", "Honey_dripbot")
+        prog, fol, multi, per, _top = goal_counts(con2)
+        check("db-only progress = users seen across >=2 bots",
+              multi == 3 and prog == 3 and fol == 0, "%r" % ((prog, multi),))
+        check("per-bot contribution counted",
+              per.get("Execyulesbot") == 2 and per.get("Honey_dripbot") == 3,
+              "%r" % (per,))
+        check("goal line uses default goal",
+              goal_line(con2) == "crew goal: 3/1000 followers — 0%",
+              goal_line(con2))
+
+        # 412 followers -> 41% of 1000
+        p3 = os.path.join(tmp, "g3.db")
+        con3 = db(p3)
+        for i in range(412):
+            con3.execute(
+                "INSERT INTO users(chat_id,name,code,first_bot,started,followed,ts)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (20000 + i, "f%d" % i, ref_encode(20000 + i),
+                 "Honey_dripbot", "Honey_dripbot", 1, 1))
+        con3.commit()
+        check("goal math: 412/1000 = 41%",
+              goal_line(con3) == "crew goal: 412/1000 followers — 41%",
+              goal_line(con3))
+        keep_db = DB_PATH
+        DB_PATH = p3
+        try:
+            card_g = team_card("Honey_dripbot")
+            check("/crew card carries exactly one goal line",
+                  card_g.count("crew goal:") == 1
+                  and "412/1000 followers — 41%" in card_g)
+            gc = goal_card(con3, "Honey_dripbot")
+            check("/goal card: goal line + per-bot + top recruiters",
+                  "crew goal: 412/1000" in gc
+                  and "@Honey_dripbot" in gc and "top recruiters" in gc)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                cmd_stats()
+            check("stats CLI prints goal progress",
+                  "crew goal: 412/1000 followers — 41%" in buf.getvalue())
+            # milestone thresholds every 10%
+            check("milestone thresholds every 10% of goal",
+                  milestone_thresholds(1000)
+                  == [(n, n * 100) for n in range(1, 11)])
+        finally:
+            DB_PATH = keep_db
+
+        # ---------------- milestones ----------------
+        print("milestones:")
+        GOAL = 1000
+        ms_msgs = []
+
+        def _tg_ms(token, method, **params):
+            if method == "sendMessage":
+                ms_msgs.append(params)
+                return True, {"message_id": len(ms_msgs)}
+            if method == "getMe":
+                return True, {"username": "Honey_dripbot"}
+            return True, {}
+
+        _g["tg"] = _tg_ms
+        CHANNEL = "@yules"
+        got1 = check_milestones(con3, "123456:AAEselftest_fake")
+        check("milestones 10-40% fire in one call",
+              got1 == [1, 2, 3, 4] and len(ms_msgs) == 4, "%r" % (got1,))
+        check("milestone text short, names the percent + channel",
+              bool(ms_msgs) and "10%" in ms_msgs[0]["text"]
+              and len(ms_msgs[0]["text"]) <= 120
+              and all(p["chat_id"] == "@yules" for p in ms_msgs))
+        got2 = check_milestones(con3, "123456:AAEselftest_fake")
+        check("milestones never fire twice",
+              got2 == [] and len(ms_msgs) == 4, "%r" % (got2,))
+        for i in range(88):     # 412 -> 500
+            con3.execute(
+                "INSERT INTO users(chat_id,name,code,first_bot,started,followed,ts)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (30000 + i, "g%d" % i, ref_encode(30000 + i),
+                 "Honey_dripbot", "Honey_dripbot", 1, 1))
+        con3.commit()
+        got3 = check_milestones(con3, "123456:AAEselftest_fake")
+        check("only the newly reached milestone fires (50%)",
+              got3 == [5] and len(ms_msgs) == 5, "%r" % (got3,))
+
+        # cmd_post also fires a milestone once, without breaking site rotation
+        p4 = os.path.join(tmp, "post_ms.db")
+        con4 = db(p4)
+        for i in range(100):
+            con4.execute(
+                "INSERT INTO users(chat_id,name,code,first_bot,started,followed,ts)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (40000 + i, "p%d" % i, ref_encode(40000 + i),
+                 "Honey_dripbot", "Honey_dripbot", 1, 1))
+        con4.commit()
+        ms_msgs.clear()
+        old_find2 = _g["find_token"]
+        _g["find_token"] = lambda rel: "123456789:AAEselftest_fake_token"
+        keep_db = DB_PATH
+        DB_PATH = p4
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc_m1 = cmd_post()
+                rc_m2 = cmd_post()
+            ms_rows = con4.execute(
+                "SELECT COUNT(*) FROM milestones").fetchone()[0]
+            ms_lines = [p["text"] for p in ms_msgs if "crew goal" in p["text"]]
+            check("cmd_post posts the milestone exactly once",
+                  rc_m1 == 0 and rc_m2 == 0 and ms_rows == 1
+                  and len(ms_lines) == 1, "rows=%d lines=%d" % (ms_rows, len(ms_lines)))
+            site_lines = [p["text"] for p in ms_msgs if "crew goal" not in p["text"]]
+            check("cmd_post site rotation unchanged alongside milestone",
+                  len(site_lines) == 2
+                  and PORTFOLIO[0][1] in site_lines[0]
+                  and PORTFOLIO[1][1] in site_lines[1])
+        finally:
+            DB_PATH = keep_db
+            _g["find_token"] = old_find2
+    finally:
+        _g["tg"] = _old_tg_offline
+        RELAY_DELAY = _old_delay_offline
+        CHANNEL = keep_ch2
+
     for k, mod in keep.items():
         if mod is None:
             sys.modules.pop(k, None)
@@ -1225,8 +2071,6 @@ def cmd_selftest():
         shutil.rmtree(root, ignore_errors=True)
 
     print("post send path (stubs — no network):")
-    import contextlib
-    import io
     # rebind through globals(): a plain "tg, find_token = ..."
     # assignment would make them LOCAL for this whole function and blow up
     # the real find_token checks above with UnboundLocalError.
@@ -1307,7 +2151,8 @@ def cmd_selftest():
         print("SELFTEST FAILED: %d check(s): %s" % (len(failures), ", ".join(failures)))
         return 1
     print("SELFTEST PASSED — db, codes, referrals, card, captions, channel"
-          " cfg, find_token, post send.")
+          " cfg, find_token, post send, crew relay, follow funnel, team goal,"
+          " milestones.")
     return 0
 
 
@@ -1328,6 +2173,7 @@ def cmd_stats():
     users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     inv = con.execute("SELECT COUNT(*) FROM invites").fetchone()[0]
     print("users seen: %d   invites counted: %d" % (users, inv))
+    print(goal_line(con))
     top = leaderboard(con, 5)
     for cid, nm, c in top:
         print("  %s — %d recruit(s)" % (nm or cid, c))
@@ -1467,6 +2313,11 @@ def cmd_post(bot_label=None, repeat=False):
         print("posted: %d/%d %s — %s%s (to %s)" % (
             idx + 1, len(PORTFOLIO), name, url,
             " [new tour]" if wrapped else "", channel_chat_id()))
+        # a follow check that pushed us over a 10% milestone gets one short
+        # line on the channel, once per milestone — never twice.
+        for n in check_milestones(con, tok):
+            print("milestone posted: %d%% of the crew goal"
+                  % int(n * 100 / MILESTONE_STEPS))
         return 0
     print("post failed: %s" % err)
     _post_error_hint(err, uname)
