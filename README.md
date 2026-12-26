@@ -6,6 +6,11 @@ else: **yules's portfolio** — 52 sites, listed in `PORTFOLIO` in
 **channel** `@forcebuildyou` (https://t.me/forcebuildyou). No app link, no
 "make your twin": the bots point at the portfolio and the channel.
 
+`PORTFOLIO` is also the canonical seed for the hub page: the hub source lives in
+[creativefactoryops-yules/force-folio-hub](https://github.com/creativefactoryops-yules/force-folio-hub)
+(52-row `apps.json` + inline seed; rebuild with `python3 tools/build_seed.py` after
+editing `PORTFOLIO`).
+
 ```
 channel ◀──timed ads: next portfolio site── bots ──admin──▶ whole portfolio
 bots ──/crew + /sites + /follow + profiles──▶ new users ──portfolio + channel
