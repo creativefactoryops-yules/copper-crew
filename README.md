@@ -2,7 +2,8 @@
 
 The **bots** (the Copper Army on your phone) sell two things and nothing
 else: **yules's portfolio** — 52 sites, listed in `PORTFOLIO` in
-`copper_mkt.py` (hub: https://force-folio.netlify.app) — and the
+`copper_mkt.py` (hub:
+https://creativefactoryops-yules.github.io/force-folio-hub/) — and the
 **channel** `@forcebuildyou` (https://t.me/forcebuildyou). No app link, no
 "make your twin": the bots point at the portfolio and the channel.
 

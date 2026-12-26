@@ -67,7 +67,7 @@ from html import escape as html_escape
 # back to the built-in default.
 DEFAULT_CHANNEL = "@forcebuildyou"
 CHANNEL = DEFAULT_CHANNEL
-PORTFOLIO_URL = "https://force-folio.netlify.app"
+PORTFOLIO_URL = "https://creativefactoryops-yules.github.io/force-folio-hub/"
 
 # The shared team goal (followers). Overridable in ~/.copper/mkt.json as
 # {"goal": 2500}; a junk value silently falls back to this default.
@@ -1484,6 +1484,8 @@ def cmd_selftest():
     check("portfolio urls unique",
           len({r[1] for r in PORTFOLIO}) == len(PORTFOLIO))
     check("card names the portfolio", PORTFOLIO_URL in card)
+    check("hub url is the live github pages hub",
+          PORTFOLIO_URL == "https://creativefactoryops-yules.github.io/force-folio-hub/")
     check("card shows today's pick", site_of_day("Honey_dripbot")[0] in card)
     sd1 = site_of_day("Honey_dripbot", day="2026-12-17")
     sd2 = site_of_day("Honey_dripbot", day="2026-12-18")
@@ -1505,6 +1507,9 @@ def cmd_selftest():
     check("site_ad_text has name, url, hub, bot",
           PORTFOLIO[0][0] in ad and PORTFOLIO[0][1] in ad
           and PORTFOLIO_URL in ad and "@Honey_dripbot" in ad)
+    check("bot copy never names the dead netlify hub",
+          all("force-folio.netlify.app" not in t
+              for t in (card, cap, ad, "\n".join(msgs))))
     # "when unset" must hold whatever the REAL ~/.copper/mkt.json carries —
     # it bleeds into CHANNEL at import time, so force the unset state around
     # these builds instead of trusting the ambient config (a set channel on
